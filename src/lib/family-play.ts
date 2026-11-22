@@ -270,6 +270,16 @@ export type PlayLease = {
   measuredAt: string | null;
   /** End of the exclusive authority window granted by the latest status read (ISO), or null if none was granted. */
   authorityUntil: string | null;
+  /**
+   * Daily gameplay cap (November 22, 2026): `daily-cap` while today's room (not the paid allowance) sets this lease's
+   * budget; `daily-reserve` while another unresolved gameplay lease's possible report is what holds the room back — the
+   * meter is then told `pending` (nothing runs, nothing is counted) until that report lands.
+   */
+  limitedBy?: "daily-cap" | "daily-reserve" | null;
+  /** The Zurich day a gameplay lease belongs to (all its play is that day's; it never runs past that day's end). Null for editor leases and leases issued before the cap. */
+  playDay?: string | null;
+  /** Save-tail seconds of a Studio/native gameplay lease as measured and reported by the meter (`graceSeconds`); booked to the day, never to coins. */
+  graceSeconds?: number;
 };
 
 /**
@@ -304,7 +314,8 @@ export function leaseIsAlive(
   return now.getTime() - last < staleSeconds * 1000;
 }
 
-export type LeaseRefusal = "no-allowance" | "lease-held";
+/** `daily-cap` (November 22, 2026): today's gameplay is used up — only a parent's approval for today opens more; never a purchase. */
+export type LeaseRefusal = "no-allowance" | "lease-held" | "daily-cap";
 
 export type LeaseDecision =
   | { ok: true; replaces: string | null }
@@ -360,6 +371,8 @@ export type PlayPurchase = {
 export type PurchaseOutcome =
   | { ok: true; purchase: PlayPurchase; replayed: boolean; remainingSeconds: number; balance: number }
   | { ok: false; reason: "insufficient-funds"; balance: number; remainingSeconds: number }
+  /** Today's gameplay cap is reached: nothing is debited (November 22, 2026). */
+  | { ok: false; reason: "daily-cap"; balance: number; remainingSeconds: number }
   | { ok: false; reason: "conflict" };
 
 // ---------------------------------------------------------------------------

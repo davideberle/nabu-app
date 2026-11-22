@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { NO_STORE, refuse, requireChildGames } from "@/lib/family-games-auth";
 import { mintPlayCredential, playCredentialTtlSeconds, resolveStudioConfig } from "@/lib/family-games-token";
-import { issuePlayLease } from "@/lib/family-play-db";
+import { dailyPlayStatusFor, issuePlayLease } from "@/lib/family-play-db";
+import { getDb } from "@/lib/db";
 import { PLAY_GRACE_SECONDS, PLAY_WARN_SECONDS, STUDIO_SCOPE_GAME_ID, isDailyChessGame, isPlayMode, isValidGameId, playPriceFor } from "@/lib/family-play";
 import { chessContentPath } from "@/lib/family-chess-content";
 
@@ -49,7 +50,10 @@ export async function POST(request: Request) {
   const leaseId = `lease-${randomUUID().replace(/-/g, "").slice(0, 24)}`;
   const outcome = await issuePlayLease({ personId: authz.child, gameId, mode, leaseId, takeover, deviceLabel: device });
   if (!outcome.ok) {
-    return NextResponse.json({ error: outcome.reason, ...outcome, child: authz.child, price }, { status: outcome.reason === "lease-held" ? 409 : 402, headers: NO_STORE });
+    // `daily-cap` (November 22, 2026): today's gameplay is used up — the answer carries the day view so the child is
+    // told to ask a parent, never offered a purchase.
+    const daily = outcome.reason === "daily-cap" ? await dailyPlayStatusFor(await getDb(), authz.child) : undefined;
+    return NextResponse.json({ error: outcome.reason, ...outcome, child: authz.child, price, ...(daily ? { daily } : {}) }, { status: outcome.reason === "lease-held" ? 409 : 402, headers: NO_STORE });
   }
   const nowSeconds = Math.floor(Date.now() / 1000);
   const credential = studio.ok

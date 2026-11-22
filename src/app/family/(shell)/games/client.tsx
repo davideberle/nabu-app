@@ -30,6 +30,7 @@ import { approvedGameLibrary, childGameIdentity, childShellDestinationHref, guar
 import { createGamesClient, type LibraryGame, type PlayStateView, type StudioAccess } from "@/lib/family-games-client";
 import { DAILY_CHESS_GAME_ID, formatPlayClock, type BudgetKind } from "@/lib/family-play";
 import { currentNativeSupport } from "@/lib/family-native-games";
+import { DailyPlayNotice } from "@/components/family/daily-play-notice";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-500";
@@ -134,13 +135,16 @@ function Games({ child }: { child: ChildId }) {
         <h1 className="text-2xl font-semibold">{profile.displayName}&rsquo;s games</h1>
       </div>
 
+      {/* Daily gameplay cap (November 22, 2026): today's shared chess + Studio play time, server numbers only. */}
+      {state.kind === "ready" ? <DailyPlayNotice daily={state.state.daily} /> : null}
+
       {/* Chess — its own purchased allowance (server status only); buying is in the rows below. */}
       <section aria-label="Chess" className={cn(cardClass)} data-chess-remaining={state.kind === "ready" ? state.state.chess?.remainingSeconds ?? "" : ""}>
         <div className="min-w-0">
           <h2 className="text-lg font-semibold">{chessCard.title}</h2>
           <p className="text-sm text-tertiary">{chessCard.tagline}</p>
         </div>
-        {state.kind === "ready" && chess?.playable ? (
+        {state.kind === "ready" && chess?.playable && !state.state.daily?.blocked ? (
           <div className="flex flex-wrap items-center gap-3">
             <Link href={chessCard.hrefFor(identity)} className={cn(pillClass, "min-h-14 bg-secondary px-6 text-lg text-primary hover:bg-primary")} data-chess-play>♟️ Play chess</Link>
             <p role="status" className="text-base font-semibold text-primary">{chess.headline}</p>
@@ -204,7 +208,9 @@ function Games({ child }: { child: ChildId }) {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {game.launch === "native" && !macDesktop ? (
+                  {state.kind === "ready" && state.state.daily?.blocked ? (
+                    <span className="text-sm text-tertiary" data-daily-locked>⏸️ Heute keine Spielzeit mehr</span>
+                  ) : game.launch === "native" && !macDesktop ? (
                     <span className="text-sm text-tertiary" data-native-elsewhere>Plays on the family Mac</span>
                   ) : game.playable ? (
                     <Link href={guardedPlayHref(identity, game.gameId, "play")} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")}>{game.launch === "native" ? "▶ Play on this Mac" : "▶ Play"}</Link>

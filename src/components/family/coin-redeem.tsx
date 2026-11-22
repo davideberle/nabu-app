@@ -33,7 +33,7 @@ const bigButton = cn(
   focusRing,
 );
 
-export type RedeemNotice = { kind: BudgetKind; code: "added" | "replayed" | "insufficient" | "retry" };
+export type RedeemNotice = { kind: BudgetKind; code: "added" | "replayed" | "insufficient" | "retry" | "daily-cap" };
 
 /** Plural for the child: «1 Münze», «3 Münzen». */
 export function coinWord(n: number): string {
@@ -52,6 +52,8 @@ export function useCoinPurchase(
   const [confirming, setConfirming] = useState<BudgetKind | null>(null);
   const [buying, setBuying] = useState(false);
   const [notice, setNotice] = useState<RedeemNotice | null>(null);
+  /** Set when the server refused a purchase because today's gameplay cap is reached (the page's state may be older). */
+  const [dailyCapped, setDailyCapped] = useState(false);
   const keyRef = useRef<string | null>(null);
   const inFlight = useRef(false);
   const openConfirm = useCallback((kind: BudgetKind) => {
@@ -80,6 +82,16 @@ export function useCoinPurchase(
       onSettled(kind, outcome.value.balance, outcome.value.remainingSeconds);
       return;
     }
+    if (outcome.failure === "daily-cap") {
+      // Daily gameplay cap (November 22, 2026): nothing was debited. Not a retry case — lock the rows and say why.
+      keyRef.current = null;
+      setConfirming(null);
+      setDailyCapped(true);
+      setNotice({ kind, code: "daily-cap" });
+      const detail = outcome.detail as { balance?: number; remainingSeconds?: number } | undefined;
+      if (detail && typeof detail.balance === "number") onSettled(kind, detail.balance, typeof detail.remainingSeconds === "number" ? detail.remainingSeconds : null);
+      return;
+    }
     if (outcome.failure === "insufficient") {
       keyRef.current = null;
       setConfirming(null);
@@ -91,7 +103,7 @@ export function useCoinPurchase(
     // Network/unknown: keep the SAME key so a retry can only replay, never double-charge.
     setNotice({ kind, code: "retry" });
   }, [buying, child, client, onSettled]);
-  return { confirming, buying, notice, openConfirm, cancel, buy };
+  return { confirming, buying, notice, dailyCapped, openConfirm, cancel, buy };
 }
 
 /** Apply the server's numbers after a purchase to the play state (the remaining seconds belong to the allowance bought). */
@@ -105,6 +117,7 @@ const NOTICE_TEXT: Record<RedeemNotice["code"], string> = {
   replayed: "✓ Schon gekauft. Deine Zeit ist da.",
   insufficient: "Noch nicht genug Münzen.",
   retry: "Hat nicht geklappt. Tippe nochmal. Du zahlst nicht doppelt.",
+  "daily-cap": "Die Spielzeit für heute ist vorbei. Frag Papa. Du hast nichts bezahlt.",
 };
 
 type Row = { kind: BudgetKind; icon: string; title: string; coins: number; seconds: number; remainingSeconds: number };
@@ -131,11 +144,14 @@ export function CoinRedeemRows({
 }) {
   const { confirming, buying, notice, openConfirm, cancel, buy } = purchase;
   const balance = state.balance;
+  // Daily gameplay cap (November 22, 2026): while today's gameplay is used up, buying cannot let the child play, so
+  // both rows are locked (the server refuses such a purchase before any debit anyway) and no Play link is shown.
+  const dailyBlocked = state.daily?.blocked === true || purchase.dailyCapped;
   return (
     <ul className="flex flex-col gap-3" aria-label="Zeit kaufen">
       {redeemRows(state).map((row) => {
         const minutes = Math.round(row.seconds / 60);
-        const affordable = balance >= row.coins;
+        const affordable = balance >= row.coins && !dailyBlocked;
         const missing = row.coins - balance;
         return (
           <li
@@ -157,7 +173,7 @@ export function CoinRedeemRows({
                 {row.remainingSeconds > 0 ? (
                   <p className="flex flex-wrap items-center gap-x-3 text-base text-tertiary" data-redeem-left={row.kind}>
                     <span>⏱️ Noch {formatPlayClock(row.remainingSeconds)}</span>
-                    {playHref?.[row.kind] ? (
+                    {playHref?.[row.kind] && !dailyBlocked ? (
                       <Link href={playHref[row.kind]!} className={cn("inline-flex min-h-11 items-center font-semibold text-primary underline", focusRing)} data-redeem-play={row.kind}>▶ Spielen</Link>
                     ) : null}
                   </p>
@@ -171,13 +187,14 @@ export function CoinRedeemRows({
                   onClick={() => openConfirm(row.kind)}
                   disabled={!affordable}
                   data-redeem-buy={row.kind}
-                  aria-label={affordable ? `${row.title}: ${minutes} Minuten für ${row.coins} ${coinWord(row.coins)} kaufen` : `${row.title}: dir fehlen noch ${missing} ${coinWord(missing)}`}
+                  data-redeem-daily-locked={dailyBlocked ? "true" : undefined}
+                  aria-label={dailyBlocked ? `${row.title}: heute keine Spielzeit mehr` : affordable ? `${row.title}: ${minutes} Minuten für ${row.coins} ${coinWord(row.coins)} kaufen` : `${row.title}: dir fehlen noch ${missing} ${coinWord(missing)}`}
                   className={cn(
                     bigButton,
                     affordable ? "border-primary bg-secondary text-primary hover:bg-primary" : "cursor-not-allowed border-dashed border-secondary bg-primary text-quaternary",
                   )}
                 >
-                  {affordable ? "Kaufen" : `🔒 ${missing} ${coinWord(missing)} ${missing === 1 ? "fehlt" : "fehlen"}`}
+                  {dailyBlocked ? "⏸️ Heute nicht mehr" : affordable ? "Kaufen" : `🔒 ${missing} ${coinWord(missing)} ${missing === 1 ? "fehlt" : "fehlen"}`}
                 </button>
               ) : (
                 <div role="group" aria-label={`${row.title} kaufen?`} className="flex flex-col gap-2 rounded-2xl border border-primary bg-secondary p-3 sm:items-end">

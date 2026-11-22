@@ -339,7 +339,8 @@ function Editor({ child, initialGameId }: { child: ChildId; initialGameId: strin
     setBuying(true);
     setBuyNotice(null);
     if (!keyRef.current) keyRef.current = newIdempotencyKey();
-    const outcome = await client.purchase(child, keyRef.current);
+    // A block bought from the editor funds creating/editing, which the daily gameplay cap does not limit (Nov 22, 2026).
+    const outcome = await client.purchase(child, keyRef.current, undefined, "paid", "edit");
     setBuying(false);
     if (outcome.ok) {
       keyRef.current = null;

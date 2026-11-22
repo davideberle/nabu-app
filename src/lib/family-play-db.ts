@@ -15,6 +15,14 @@
 //                           granted by 1-coin purchases, debited by settlement.
 //                           Rows keyed by a Zurich date are the retired free
 //                           daily grants (October 8): history only.
+//   family_daily_play       the daily gameplay cap (November 22, 2026): one row
+//                           per child and Zurich day — settled gameplay seconds
+//                           and the extra seconds a parent approved for that
+//                           day. Its own ledger: it never moves a paid clock.
+//   family_daily_play_lease_days  per lease and day: the gameplay seconds the
+//                           day row received from that lease (midnight split).
+//   family_daily_play_approvals   append-only parent approvals (exact child, day,
+//                           seconds; unique idempotency key).
 //
 // Every write that must be all-or-nothing runs inside one write transaction
 // (purchase = debit + purchase + grant; settlement = lease + allowance), so a
@@ -35,6 +43,22 @@ import {
 } from "./family-wallet.ts";
 import { insertRedemptionIfAffordable } from "./family-wallet-ledger.ts";
 import { isoWeekIdInZurich } from "./date.ts";
+import {
+  DAILY_CAP_REASON,
+  DAILY_SAVE_TAIL_SECONDS,
+  DAILY_STOP_MARGIN_SECONDS,
+  dailyLeaseBudget,
+  dailyLimitSeconds,
+  dailyPlayView,
+  dailyRemainingSeconds,
+  isGameplayMode,
+  splitAcrossZurichDays,
+  zurichDayEndMs,
+  zurichDayOf,
+  type DailyPlayRow,
+  type DailyPlayView,
+  type PurchasePurpose,
+} from "./family-daily-play.ts";
 import {
   CHESS_BLOCK_COINS,
   CHESS_BLOCK_SECONDS,
@@ -154,6 +178,54 @@ async function createPlayTables(client: Db): Promise<void> {
       PRIMARY KEY (person_id, date)
     )
   `);
+  // Daily gameplay cap (November 22, 2026): additive tables and one additive lease column; no existing row changes.
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS family_daily_play (
+      person_id     TEXT NOT NULL,
+      day           TEXT NOT NULL,
+      used_seconds  INTEGER NOT NULL DEFAULT 0,
+      extra_seconds INTEGER NOT NULL DEFAULT 0,
+      updated_at    TEXT NOT NULL,
+      PRIMARY KEY (person_id, day)
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS family_daily_play_lease_days (
+      lease_id   TEXT NOT NULL,
+      person_id  TEXT NOT NULL,
+      day        TEXT NOT NULL,
+      seconds    INTEGER NOT NULL DEFAULT 0,
+      refused_seconds INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (lease_id, day)
+    )
+  `);
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS family_daily_play_approvals (
+      id              TEXT PRIMARY KEY,
+      person_id       TEXT NOT NULL,
+      day             TEXT NOT NULL,
+      extra_seconds   INTEGER NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      approved_by     TEXT NOT NULL,
+      created_at      TEXT NOT NULL
+    )
+  `);
+  try {
+    await client.execute(`ALTER TABLE family_play_leases ADD COLUMN limited_by TEXT`);
+  } catch {
+    /* column already exists */
+  }
+  try {
+    await client.execute(`ALTER TABLE family_play_leases ADD COLUMN play_day TEXT`);
+  } catch {
+    /* column already exists */
+  }
+  try {
+    await client.execute(`ALTER TABLE family_play_leases ADD COLUMN grace_seconds INTEGER NOT NULL DEFAULT 0`);
+  } catch {
+    /* column already exists */
+  }
 }
 
 async function beginWrite(client: Client): Promise<Transaction> {
@@ -218,6 +290,9 @@ function rowToLease(row: Record<string, unknown>): PlayLease {
     fenceCapSeconds: row["fence_cap_seconds"] === null || row["fence_cap_seconds"] === undefined ? null : Number(row["fence_cap_seconds"]),
     budgetKind: row["budget_kind"] === "chess" ? "chess" : "paid",
     budgetDate: (row["budget_date"] as string | null) ?? null,
+    limitedBy: row["limited_by"] === DAILY_CAP_REASON ? DAILY_CAP_REASON : row["limited_by"] === "daily-reserve" ? "daily-reserve" : null,
+    playDay: (row["play_day"] as string | null) ?? null,
+    graceSeconds: Number(row["grace_seconds"] ?? 0),
   };
 }
 
@@ -276,6 +351,15 @@ export const CAP_OVERLAP_TOLERANCE_SECONDS = 15;
 export const LATE_TERMINAL_CORRECTION_SECONDS = 120;
 
 /**
+ * Measurement lag of an interim report (November 22, 2026, PL13). An interim settlement rounds the meter's reading DOWN
+ * and, on the browser observation path, carries the frame's measurement as of the guard's previous reply — so its
+ * consumption trails its `measuredAt` by up to one authority window plus a second. A frozen cap derived from it can
+ * therefore sit up to that much below what the meter genuinely measured before Family's end; the terminal report may
+ * exceed the frozen cap by this much (within CAP_OVERLAP_TOLERANCE_SECONDS) and is charged in full.
+ */
+export const REPORT_LAG_SECONDS = AUTHORITY_WINDOW_SECONDS + 1;
+
+/**
  * The measurement watermark: the meter's own time of the last reading that
  * advanced this lease (`measured_at`, carried in the signed report), falling
  * back to the issue time. Arrival time is never used — a delayed or duplicate
@@ -331,13 +415,111 @@ async function budgetRemaining(db: Db, personId: ChildId, budget: BudgetRef): Pr
   return allowanceRemaining(await readChessAllowance(db, personId, budget.date));
 }
 
+// ---------------------------------------------------------------------------
+// Daily gameplay cap (November 22, 2026) — a second limit beside the paid budgets
+// ---------------------------------------------------------------------------
+
+/** A lease that counts toward (and is limited by) the daily gameplay cap: metered play of chess or any Studio game. */
+function isGameplayLease(lease: Pick<PlayLease, "metered" | "mode">): boolean {
+  return lease.metered && isGameplayMode(lease.mode);
+}
+
+function rowToDaily(row: Record<string, unknown> | undefined, personId: ChildId, day: string): DailyPlayRow | null {
+  if (!row) return null;
+  return { personId, day, usedSeconds: Number(row["used_seconds"] ?? 0), extraSeconds: Number(row["extra_seconds"] ?? 0) };
+}
+
+async function readDailyRow(db: Db, personId: ChildId, day: string): Promise<DailyPlayRow | null> {
+  const result = await db.execute({ sql: "SELECT used_seconds, extra_seconds FROM family_daily_play WHERE person_id = ? AND day = ?", args: [personId, day] });
+  return rowToDaily(result.rows[0] as Record<string, unknown> | undefined, personId, day);
+}
+
+/** The day a gameplay lease's play belongs to: its issue day (legacy rows without one: the day of `now`). */
+function leaseDay(lease: Pick<PlayLease, "playDay">, now: Date): string {
+  return lease.playDay ?? zurichDayOf(now.getTime());
+}
+
+/** A Studio or native gameplay lease ends with the meter's save tail (measured, reported as graceSeconds); chess ends at once. */
+function saveTailOf(lease: Pick<PlayLease, "budgetKind" | "metered" | "mode">): number {
+  return isGameplayLease(lease) && lease.budgetKind === "paid" ? DAILY_SAVE_TAIL_SECONDS : 0;
+}
+
+/** Room a gameplay lease keeps after its budget: its measured save tail (Studio/native) plus the unmeasurable stop margin. */
+function afterBudgetRoomOf(lease: Pick<PlayLease, "budgetKind" | "metered" | "mode">): number {
+  return isGameplayLease(lease) ? saveTailOf(lease) + DAILY_STOP_MARGIN_SECONDS : 0;
+}
+
+/** A gameplay lease still active after the end of its own day: Family ends it `day-ended` AT that midnight (its next read). */
+function pastItsDay(lease: Pick<PlayLease, "state" | "metered" | "mode" | "playDay">, now: Date): boolean {
+  return lease.state === "active" && isGameplayLease(lease) && typeof lease.playDay === "string" && now.getTime() >= zurichDayEndMs(lease.playDay);
+}
+
+/**
+ * What every unresolved gameplay lease of the child on `day` (except `exceptId`) may still report — chess and Studio
+ * alike (the cap is shared). EXACT upper bound, the same one the paid reserve uses: an ended lease's frozen cap minus what
+ * it reported; an active one the wall time since its last measurement. Nothing here assumes settlements arrive on time;
+ * a lease whose meter has filed its terminal report holds nothing.
+ */
+function dailyReserveOf(leases: PlayLease[], exceptId: string | null, now: Date, day: string): number {
+  return leases
+    .filter((lease) => lease.id !== exceptId && isGameplayLease(lease) && (lease.playDay === null || lease.playDay === undefined || lease.playDay === day))
+    .reduce((sum, lease) => sum + outstandingSeconds(lease, now) + unreportedTailOf(lease, now), 0);
+}
+
+/**
+ * The part of a Studio/native lease's save tail that may still be played and reported: until its meter's final report
+ * lands, a lease that can have reached its budget may still run up to the tail it has not yet reported. Nothing is
+ * BOOKED for it — the day is charged only the tail seconds the meter reports as played (`graceSeconds`).
+ */
+function unreportedTailOf(lease: PlayLease, now: Date): number {
+  const tail = saveTailOf(lease);
+  if (!isGameplayLease(lease) || lease.finalSettled) return 0;
+  const ceiling = lease.state === "active" ? lease.budgetSeconds : Math.min(lease.capSeconds, lease.budgetSeconds);
+  if (lease.consumedSeconds + outstandingSeconds(lease, now) < ceiling) return 0;
+  return Math.max(0, tail - (lease.graceSeconds ?? 0)) + DAILY_STOP_MARGIN_SECONDS;
+}
+
+async function allUnresolvedLeases(db: Db, personId: ChildId): Promise<PlayLease[]> {
+  const result = await db.execute({ sql: "SELECT * FROM family_play_leases WHERE person_id = ? AND metered = 1 AND final_settled = 0", args: [personId] });
+  return result.rows.map((row) => rowToLease(row as Record<string, unknown>));
+}
+
+/** A day's room for a lease of that day: remaining seconds of the day and the reserve of the day's other unresolved gameplay leases. */
+async function dailyRoom(db: Db, personId: ChildId, day: string, exceptId: string | null, now: Date): Promise<{ day: string; row: DailyPlayRow | null; remaining: number; reserve: number }> {
+  const [row, unresolved] = await Promise.all([readDailyRow(db, personId, day), allUnresolvedLeases(db, personId)]);
+  return { day, row, remaining: dailyRemainingSeconds(row), reserve: dailyReserveOf(unresolved, exceptId, now, day) };
+}
+
+/**
+ * The one budget rule for an active lease (shared by issue, the sequential reconcile and the batched status read):
+ * the paid/chess room as before and — for a gameplay lease — its day's room less the save tail it will still run; the
+ * smaller wins. `limitedBy`: `daily-cap` when the day's room binds; `daily-reserve` when another unresolved gameplay
+ * lease's possible report is what holds the room back (the lease is then `pending` to the meter: it does not run until
+ * that report lands, so a reserve never ends a game early — and never lets it overrun).
+ */
+function deriveActiveBudget(
+  lease: PlayLease,
+  paid: { remaining: number; reserve: number },
+  daily: { remaining: number; reserve: number } | null,
+): { budget: number; reserve: number; limitedBy: "daily-cap" | "daily-reserve" | null } {
+  const paidBudget = Math.max(lease.consumedSeconds, paid.remaining + lease.consumedSeconds - paid.reserve);
+  if (!daily || !isGameplayLease(lease)) return { budget: paidBudget, reserve: paid.reserve, limitedBy: null };
+  const room = Math.max(0, daily.remaining - afterBudgetRoomOf(lease));
+  const withoutReserve = dailyLeaseBudget({ consumedSeconds: lease.consumedSeconds, dailyRemainingSeconds: room, dailyReserveSeconds: 0 });
+  const dayBudget = dailyLeaseBudget({ consumedSeconds: lease.consumedSeconds, dailyRemainingSeconds: room, dailyReserveSeconds: daily.reserve });
+  if (dayBudget >= paidBudget) return { budget: paidBudget, reserve: paid.reserve, limitedBy: null };
+  const reserveBinds = daily.reserve > 0 && Math.min(paidBudget, withoutReserve) > dayBudget;
+  return { budget: dayBudget, reserve: paid.reserve, limitedBy: reserveBinds ? "daily-reserve" : DAILY_CAP_REASON };
+}
+
 /**
  * Re-derive the budget of every ACTIVE metered lease of the child from the
  * current allowance of ITS budget and the reserves of all other unresolved
- * leases on that budget. Called after every settlement and every lease end,
- * so a late ancestor report or a finished predecessor moves the live cap in
- * the right direction at once. Budgets never mix: a chess reserve never
- * shrinks a paid lease and vice versa.
+ * leases on that budget — and, for a gameplay lease, from its day's gameplay
+ * room (November 22, 2026). Called after every settlement and every lease end,
+ * so a late ancestor report or a finished predecessor moves the live cap in the
+ * right direction at once. Paid budgets never mix: a chess reserve never
+ * shrinks a paid lease and vice versa; the daily cap is shared.
  */
 async function reconcileActiveBudgets(db: Db, personId: ChildId, now: Date): Promise<void> {
   const active = await db.execute({ sql: "SELECT * FROM family_play_leases WHERE person_id = ? AND state = 'active' AND metered = 1", args: [personId] });
@@ -347,9 +529,70 @@ async function reconcileActiveBudgets(db: Db, personId: ChildId, now: Date): Pro
     const budgetRef = budgetOf(lease);
     const remaining = await budgetRemaining(db, personId, budgetRef);
     const reserve = await reserveFor(db, personId, lease.id, now, budgetRef);
-    const budget = Math.max(lease.consumedSeconds, remaining + lease.consumedSeconds - reserve);
-    await db.execute({ sql: "UPDATE family_play_leases SET budget_seconds = ?, cap_seconds = ?, reserve_seconds = ? WHERE id = ?", args: [budget, budget, reserve, lease.id] });
+    const daily = isGameplayLease(lease) ? await dailyRoom(db, personId, leaseDay(lease, now), lease.id, now) : null;
+    const derived = deriveActiveBudget(lease, { remaining, reserve }, daily);
+    await db.execute({ sql: "UPDATE family_play_leases SET budget_seconds = ?, cap_seconds = ?, reserve_seconds = ?, limited_by = ? WHERE id = ?", args: [derived.budget, derived.budget, derived.reserve, derived.limitedBy, lease.id] });
   }
+}
+
+/** Credit `seconds` of a lease to one day (saturating at the day's limit); records the lease's share and any excess. */
+async function creditDay(db: Db, lease: PlayLease, day: string, seconds: number, at: string): Promise<{ take: number; over: number }> {
+  const row = await readDailyRow(db, lease.personId, day);
+  const room = Math.max(0, dailyLimitSeconds(row) - (row?.usedSeconds ?? 0));
+  const take = Math.min(room, seconds);
+  const over = seconds - take;
+  if (take > 0) {
+    await db.execute({
+      sql: `INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES (?, ?, ?, 0, ?)
+            ON CONFLICT(person_id, day) DO UPDATE SET used_seconds = used_seconds + excluded.used_seconds, updated_at = excluded.updated_at`,
+      args: [lease.personId, day, take, at],
+    });
+  }
+  await db.execute({
+    sql: `INSERT INTO family_daily_play_lease_days (lease_id, person_id, day, seconds, refused_seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(lease_id, day) DO UPDATE SET seconds = seconds + excluded.seconds, refused_seconds = refused_seconds + excluded.refused_seconds, updated_at = excluded.updated_at`,
+    args: [lease.id, lease.personId, day, take, over, at],
+  });
+  return { take, over };
+}
+
+/**
+ * Credit accepted gameplay seconds of one settlement to the day they belong to. A day-bound lease (issued with the cap)
+ * never runs past its day's end — Family's authority windows stop at that midnight and Family ends it there — so ALL its
+ * seconds are its day's: exact, whatever the report's timing, pauses or delays. Leases issued before the cap (no day)
+ * fall back to the measurement-time split. Each day saturates at its own limit; the paid clocks moved by the full delta.
+ */
+async function creditDailyUsage(db: Db, lease: PlayLease, delta: number, fromMs: number, toMs: number, at: string): Promise<{ credited: { day: string; seconds: number }[]; refused: number }> {
+  const portions = lease.playDay ? [{ day: lease.playDay, seconds: Math.max(0, Math.floor(delta)) }] : splitAcrossZurichDays(delta, fromMs, toMs);
+  const credited: { day: string; seconds: number }[] = [];
+  let refused = 0;
+  for (const portion of portions) {
+    if (portion.seconds <= 0) continue;
+    const { take, over } = await creditDay(db, lease, portion.day, portion.seconds, at);
+    refused += over;
+    if (take > 0) credited.push({ day: portion.day, seconds: take });
+  }
+  return { credited, refused };
+}
+
+/**
+ * One child's daily gameplay view (server numbers). `blocked` is decided on SETTLED usage — the same rule that refuses a
+ * new gameplay lease or a gameplay purchase. Seconds another screen may still report are not a refusal reason; they hold
+ * a new lease `pending` (see deriveActiveBudget) until they are known.
+ */
+export async function dailyPlayStatusFor(db: Db, personId: ChildId, now: Date = new Date()): Promise<DailyPlayView> {
+  const day = zurichDayOf(now.getTime());
+  const row = await readDailyRow(db, personId, day);
+  // Blocked once no gameplay lease can start any more (only the never-charged stop margin is left).
+  return dailyPlayView(row, day, Math.max(0, dailyRemainingSeconds(row) - DAILY_STOP_MARGIN_SECONDS));
+}
+
+/**
+ * Whether today's settled gameplay leaves no room for this kind of play: no seconds at all, or — for a Studio/native
+ * lease (and a Studio block bought for play) — no more than its save tail. The one refusal rule.
+ */
+async function dailyCapReached(db: Db, personId: ChildId, now: Date, tailSeconds = 0): Promise<boolean> {
+  return dailyRemainingSeconds(await readDailyRow(db, personId, zurichDayOf(now.getTime()))) <= tailSeconds;
 }
 
 /**
@@ -385,12 +628,36 @@ async function handoverUntil(db: Db, personId: ChildId, exceptId: string | null,
  * meter's terminal report arrives first).
  */
 async function endLeaseRow(db: Db, lease: PlayLease, reason: string, now: Date): Promise<void> {
-  const effective = fenceInstant(lease, now);
+  let effective = fenceInstant(lease, now);
+  let why = reason;
+  // A day-bound gameplay lease never runs past its day (its authority windows stop at that midnight): ended at or after
+  // it, its end — and the frozen cap of what its meter may still report — is that midnight (daily cap, Nov 22, 2026).
+  if (isGameplayLease(lease) && lease.playDay) {
+    const dayEnd = zurichDayEndMs(lease.playDay);
+    if (effective.getTime() >= dayEnd) {
+      effective = new Date(dayEnd);
+      why = "day-ended";
+    }
+  }
   const cap = endedCapSeconds(lease, effective);
   await db.execute({
     sql: "UPDATE family_play_leases SET state = 'ended', ended_at = ?, end_reason = ?, cap_seconds = ?, budget_seconds = MIN(budget_seconds, ?) WHERE id = ? AND state = 'active'",
-    args: [effective.toISOString(), reason, cap, cap, lease.id],
+    args: [effective.toISOString(), why, cap, cap, lease.id],
   });
+}
+
+/** Ends a gameplay lease that outlived its day (`day-ended`, at that midnight). Returns true when it did. */
+async function enforceDayEnd(db: Db, lease: PlayLease, now: Date): Promise<boolean> {
+  if (!pastItsDay(lease, now)) return false;
+  await endLeaseRow(db, lease, "day-ended", now);
+  await reconcileActiveBudgets(db, lease.personId, now);
+  return true;
+}
+
+/** End of the authority window a status read may grant now: two seconds, never past the end of a gameplay lease's day. */
+function authorityWindowEnd(lease: PlayLease, now: Date): number {
+  const until = now.getTime() + AUTHORITY_WINDOW_SECONDS * 1000;
+  return isGameplayLease(lease) && lease.playDay ? Math.min(until, zurichDayEndMs(lease.playDay)) : until;
 }
 
 // ---------------------------------------------------------------------------
@@ -468,16 +735,19 @@ export type PlayState = {
   activeLease: PlayLease | null;
   /** The purchased chess allowance (1 coin / 15 minutes). */
   chess: ChessStatusView;
+  /** Today's shared gameplay cap (November 22, 2026): used, approved extra, remaining, blocked. */
+  daily: DailyPlayView;
 };
 
-export async function getPlayState(personId: ChildId, client?: Client): Promise<PlayState> {
+export async function getPlayState(personId: ChildId, client?: Client, now: Date = new Date()): Promise<PlayState> {
   const db = client ?? (await getDb());
   await ensurePlayTables(db);
-  const [allowance, balance, activeLease, chess] = await Promise.all([
+  const [allowance, balance, activeLease, chess, daily] = await Promise.all([
     readAllowance(db, personId),
     readWalletBalance(db, personId),
     readActiveLease(db, personId),
     chessStatusFor(db, personId),
+    dailyPlayStatusFor(db, personId, now),
   ]);
   return {
     personId,
@@ -487,6 +757,7 @@ export async function getPlayState(personId: ChildId, client?: Client): Promise<
     price: { coins: PLAY_BLOCK_COINS, seconds: PLAY_BLOCK_SECONDS },
     activeLease,
     chess,
+    daily,
   };
 }
 
@@ -533,7 +804,7 @@ async function purchasedRemaining(db: Db, personId: ChildId, kind: BudgetKind): 
  * other block is a conflict, never a silent cross-product replay.
  */
 export async function purchasePlayBlock(
-  input: { personId: ChildId; idempotencyKey: string; purchaseId: string; redemptionId: string; budgetKind?: BudgetKind; now?: Date },
+  input: { personId: ChildId; idempotencyKey: string; purchaseId: string; redemptionId: string; budgetKind?: BudgetKind; purpose?: PurchasePurpose; now?: Date },
   client?: Client,
 ): Promise<PurchaseOutcome> {
   const db = client ?? (await getDb());
@@ -558,6 +829,16 @@ export async function purchasePlayBlock(
       const balance = await readWalletBalance(tx, input.personId);
       await tx.commit();
       return { ok: true, purchase, replayed: true, remainingSeconds, balance };
+    }
+    // Daily gameplay cap (November 22, 2026): a purchase tied to gameplay — every chess block, and a Studio block not
+    // explicitly bought for creating/editing — is refused BEFORE any debit while today's gameplay is used up.
+    if (kind === "chess" || input.purpose !== "edit") {
+      if (await dailyCapReached(tx, input.personId, now, (kind === "chess" ? 0 : DAILY_SAVE_TAIL_SECONDS) + DAILY_STOP_MARGIN_SECONDS)) {
+        const remainingSeconds = await purchasedRemaining(tx, input.personId, kind);
+        const balance = await readWalletBalance(tx, input.personId);
+        await tx.rollback();
+        return { ok: false, reason: "daily-cap", balance, remainingSeconds };
+      }
     }
     const debited = await insertRedemptionIfAffordable(
       tx,
@@ -745,7 +1026,19 @@ export async function issuePlayLease(
   const tx = await beginWrite(db);
   try {
     const remaining = await budgetRemaining(tx, input.personId, budgetRef);
-    const existing = await readActiveLease(tx, input.personId);
+    let existing = await readActiveLease(tx, input.personId);
+    // A gameplay lease left over from an earlier day cannot run any more: it ends `day-ended` at its midnight, here.
+    if (existing && pastItsDay(existing, now)) {
+      await endLeaseRow(tx, existing, "day-ended", now);
+      existing = null;
+    }
+    // Daily gameplay cap (November 22, 2026): checked first, so a capped child is never sent to a purchase screen.
+    // Unresolved gameplay leases of every kind (another tab/device, a replaced chess lease) are held back from the room.
+    const gameplay = isGameplayMode(input.mode);
+    if (gameplay && (await dailyCapReached(tx, input.personId, now, (kind === "paid" ? DAILY_SAVE_TAIL_SECONDS : 0) + DAILY_STOP_MARGIN_SECONDS))) {
+      await tx.rollback();
+      return { ok: false, reason: "daily-cap", remainingSeconds: remaining };
+    }
     const decision = decideLeaseIssue({ remainingSeconds: remaining, existing, takeover: input.takeover, now });
     if (!decision.ok) {
       await tx.rollback();
@@ -759,6 +1052,12 @@ export async function issuePlayLease(
     // Hold back everything every unresolved lease of this child ON THIS BUDGET
     // (replaced, released, stale — any that has not reported its end) may still report.
     const reserve = await reserveFor(tx, input.personId, null, now, budgetRef);
+    // The day's room (less the save tail a Studio/native lease will still run), by the same rule as every later read.
+    const playDay = gameplay ? zurichDayOf(now.getTime()) : null;
+    const probe = { metered: true, mode: input.mode, budgetKind: kind, consumedSeconds: 0 } as PlayLease;
+    const derived = deriveActiveBudget(probe, { remaining, reserve }, gameplay ? await dailyRoom(tx, input.personId, playDay!, input.leaseId, now) : null);
+    const issueBudget = Math.max(0, derived.budget);
+    const limitedBy = derived.limitedBy;
     const metered = true;
     const lease: PlayLease = {
       id: input.leaseId,
@@ -768,7 +1067,7 @@ export async function issuePlayLease(
       metered,
       budgetKind: kind,
       budgetDate: kind === "chess" ? PURCHASED_CHESS_BUDGET_DATE : null,
-      budgetSeconds: Math.max(0, remaining - reserve),
+      budgetSeconds: issueBudget,
       consumedSeconds: 0,
       state: "active",
       issuedAt: now.toISOString(),
@@ -779,17 +1078,19 @@ export async function issuePlayLease(
       deviceLabel: input.deviceLabel,
       predecessorId: decision.replaces,
       reserveSeconds: reserve,
-      capSeconds: Math.max(0, remaining - reserve),
+      capSeconds: issueBudget,
       finalSettled: false,
       activatedAt: null,
       measuredAt: null,
       authorityUntil: null,
+      limitedBy,
+      playDay,
     };
     await tx.execute({
       sql: `INSERT INTO family_play_leases
-              (id, person_id, game_id, mode, metered, budget_seconds, consumed_seconds, state, issued_at, device_label, predecessor_id, reserve_seconds, cap_seconds, final_settled, budget_kind, budget_date)
-            VALUES (?, ?, ?, ?, 1, ?, 0, 'active', ?, ?, ?, ?, ?, 0, ?, ?)`,
-      args: [lease.id, lease.personId, lease.gameId, lease.mode, lease.budgetSeconds, lease.issuedAt, lease.deviceLabel, lease.predecessorId, lease.reserveSeconds, lease.capSeconds, lease.budgetKind, lease.budgetDate],
+              (id, person_id, game_id, mode, metered, budget_seconds, consumed_seconds, state, issued_at, device_label, predecessor_id, reserve_seconds, cap_seconds, final_settled, budget_kind, budget_date, limited_by, play_day)
+            VALUES (?, ?, ?, ?, 1, ?, 0, 'active', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      args: [lease.id, lease.personId, lease.gameId, lease.mode, lease.budgetSeconds, lease.issuedAt, lease.deviceLabel, lease.predecessorId, lease.reserveSeconds, lease.capSeconds, lease.budgetKind, lease.budgetDate, lease.limitedBy ?? null, lease.playDay ?? null],
     });
     // A predecessor whose meter still holds an authority window fences this
     // lease: the meter is told `pending` until that window lapses or the
@@ -815,7 +1116,22 @@ export async function issuePlayLease(
 }
 
 export type SettleOutcome =
-  | { ok: true; lease: PlayLease; remainingSeconds: number; delta: number; budgetSeconds: number; state: LeaseState; endReason: string | null; refusedSeconds: number }
+  | {
+      ok: true;
+      lease: PlayLease;
+      remainingSeconds: number;
+      delta: number;
+      budgetSeconds: number;
+      state: LeaseState;
+      endReason: string | null;
+      refusedSeconds: number;
+      /** Gameplay seconds of this report credited per Zurich day (daily cap, November 22, 2026). */
+      dailyCredited: { day: string; seconds: number }[];
+      /** Measured gameplay seconds a day could not take (over its limit): recorded, never credited — the paid charge is unchanged. */
+      dailyRefusedSeconds: number;
+      /** `daily-cap` when the daily cap (not the paid allowance) set this lease's budget. */
+      limitedBy: "daily-cap" | "daily-reserve" | null;
+    }
   | { ok: false; reason: "not-found" };
 
 /**
@@ -827,7 +1143,7 @@ export type SettleOutcome =
  * recomputed from the predecessor's actual, now-known consumption (GP-03/07).
  */
 export async function settlePlayLease(
-  input: { leaseId: string; consumedSeconds: number; end: boolean; endReason?: string | null; measuredAt?: number | string | null; now?: Date },
+  input: { leaseId: string; consumedSeconds: number; end: boolean; endReason?: string | null; measuredAt?: number | string | null; graceSeconds?: number | null; now?: Date },
   client?: Client,
 ): Promise<SettleOutcome> {
   const db = client ?? (await getDb());
@@ -853,7 +1169,17 @@ export async function settlePlayLease(
     const reportMeasuredMs = typeof input.measuredAt === "number" ? input.measuredAt : typeof input.measuredAt === "string" ? Date.parse(input.measuredAt) : Number.NaN;
     const endedMs = lease.endedAt ? Date.parse(lease.endedAt) : Number.NaN;
     const measuredOverlap = Number.isFinite(reportMeasuredMs) && Number.isFinite(endedMs) ? Math.max(0, Math.ceil((reportMeasuredMs - endedMs) / 1000)) : 0;
-    const overlapAllowance = lease.state === "ended" && !lease.finalSettled ? Math.min(CAP_OVERLAP_TOLERANCE_SECONDS, measuredOverlap) : 0;
+    // A TERMINAL report may also carry the measurement lag of the lease's last interim report (REPORT_LAG_SECONDS): the
+    // frozen cap starts from that report's consumption, which trails the report's own time by up to one heartbeat plus
+    // the rounding down of interim readings — genuine play, charged exactly (Nov 22, 2026; PL13), never above the tolerance.
+    // Only for a report that carries its measurement time (without one the frozen cap never grows), and only as far as
+    // the report actually goes: the ceiling recorded at finalization is unchanged for every report within the cap.
+    const lagAllowance = input.end === true && Number.isFinite(reportMeasuredMs) ? REPORT_LAG_SECONDS : 0;
+    const baseOverlap = lease.state === "ended" && !lease.finalSettled ? Math.min(CAP_OVERLAP_TOLERANCE_SECONDS, measuredOverlap) : 0;
+    const requestedTotal = Number.isFinite(input.consumedSeconds) ? Math.floor(input.consumedSeconds) : 0;
+    const overlapAllowance = lease.state === "ended" && !lease.finalSettled
+      ? Math.max(baseOverlap, Math.min(CAP_OVERLAP_TOLERANCE_SECONDS, measuredOverlap + lagAllowance, Math.max(0, requestedTotal - lease.capSeconds)))
+      : 0;
     const nowForWindow = Date.parse(at);
     // The correction window is judged by the reading's own time (the meter's observation instant, carried as
     // `measuredAt`; never later than now) — the same end + window horizon the meter applies on delivery — so a
@@ -921,13 +1247,40 @@ export async function settlePlayLease(
         args: [lease.personId, delta, at],
       });
     }
+    // Daily gameplay cap: the same accepted delta is credited to the Zurich day(s) it was measured in — from the
+    // previous measurement watermark to this reading's own time (never arrival time), split at midnight. A duplicate,
+    // regressed or replayed report has delta 0 and credits nothing; the paid clocks above are never changed by it.
+    let dailyCredited: { day: string; seconds: number }[] = [];
+    let dailyRefusedSeconds = 0;
+    if (delta > 0 && isGameplayLease(lease)) {
+      const toMs = Number.isFinite(measuredMs) ? Math.min(measuredMs, nowMs) : nowMs;
+      const credit = await creditDailyUsage(tx, lease, delta, measurementWatermark(lease), toMs, at);
+      dailyCredited = credit.credited;
+      dailyRefusedSeconds = credit.refused;
+    }
+    // The save tail: a Studio/native gameplay lease that is exhausted keeps running its once-only tail (uncounted by the
+    // meter, never charged to coins). It is real play, so it is booked to the lease's day once, at the transition —
+    // its budget already stopped that many seconds before the day's room ended.
+    // The save tail is booked ONLY as the meter measured it (`graceSeconds`, whole played seconds rounded DOWN —
+    // a fraction is never charged; the stop margin covers it —, monotonic, at most the tail): an unused
+    // or interrupted tail books nothing or only what was played. Accepted while the lease still takes reports (not
+    // final, or within the late terminal-correction window), never for chess or the editor.
+    const tail = saveTailOf(lease);
+    const reportedTail = typeof input.graceSeconds === "number" && Number.isFinite(input.graceSeconds) ? Math.min(tail, Math.max(0, Math.floor(input.graceSeconds))) : 0;
+    if (tail > 0 && reportedTail > (lease.graceSeconds ?? 0) && (!lease.finalSettled || lateCorrection)) {
+      const tailDelta = reportedTail - (lease.graceSeconds ?? 0);
+      await tx.execute({ sql: "UPDATE family_play_leases SET grace_seconds = ? WHERE id = ?", args: [reportedTail, lease.id] });
+      const { take } = await creditDay(tx, lease, leaseDay(lease, new Date(at)), tailDelta, at);
+      if (take > 0) dailyCredited = [...dailyCredited, { day: leaseDay(lease, new Date(at)), seconds: take }];
+      dailyRefusedSeconds += tailDelta - take;
+    }
     // Any report changes what the other leases may still claim: re-derive every live budget.
     await reconcileActiveBudgets(tx, lease.personId, input.now ?? new Date());
     const remainingAfter = await budgetRemaining(tx, lease.personId, budgetRef);
     const updated = await readLease(tx, lease.id);
     await tx.commit();
     // Every second the meter reported beyond what was accepted — cap truncation and allowance clamping alike — is surfaced.
-    return { ok: true, lease: updated!, remainingSeconds: remainingAfter, delta, budgetSeconds: updated!.budgetSeconds, state: updated!.state, endReason: updated!.endReason, refusedSeconds: requestedDelta - delta };
+    return { ok: true, lease: updated!, remainingSeconds: remainingAfter, delta, budgetSeconds: updated!.budgetSeconds, state: updated!.state, endReason: updated!.endReason, refusedSeconds: requestedDelta - delta, dailyCredited, dailyRefusedSeconds, limitedBy: updated!.limitedBy ?? null };
   } catch (error) {
     try {
       await tx.rollback();
@@ -1005,6 +1358,8 @@ export type LeaseStatus = {
   authorizedUntil: string | null;
   /** While `pending`: the instant the fence lapses (ISO); the meter retries by then or on the predecessor's end. */
   startsAt: string | null;
+  /** `daily-cap` when today's gameplay cap sets the budget (November 22, 2026); additive, informational — the meter enforces `budgetSeconds`. */
+  limitedBy: "daily-cap" | "daily-reserve" | null;
 };
 
 /**
@@ -1034,20 +1389,25 @@ export async function recordLeaseActivation(leaseId: string, now = new Date(), c
     // A chess lease is authority only on the purchased chess allowance (a retired
     // daily-grant lease ends here): re-checked on every signed read, before any window.
     const chessEnd = await enforceChessLease(tx, lease, now);
-    if (lease.state === "active" && chessEnd === null) {
+    // A gameplay lease that outlived its day ends `day-ended` at that midnight (daily cap, November 22, 2026).
+    const dayEnded = chessEnd === null && (await enforceDayEnd(tx, lease, now));
+    // Budgets first: whether this read may grant a window depends on them (a `daily-reserve` lease is pending).
+    await reconcileActiveBudgets(tx, lease.personId, now);
+    const current = (await readLease(tx, lease.id)) ?? lease;
+    if (current.state === "active" && chessEnd === null && !dayEnded) {
       const pendingUntil = await handoverUntil(tx, lease.personId, lease.id, now);
-      if (pendingUntil === null) {
-        // Grant (or extend) the exclusive authority window for this read. A
-        // Family-side end of this lease now takes effect no earlier than the
-        // window's end, and successors issued meanwhile are `pending` until then.
-        const until = new Date(now.getTime() + AUTHORITY_WINDOW_SECONDS * 1000).toISOString();
+      const until = authorityWindowEnd(current, now);
+      if (pendingUntil === null && current.limitedBy !== "daily-reserve" && until > now.getTime()) {
+        // Grant (or extend) the exclusive authority window for this read — never past the end of a gameplay lease's
+        // day. A Family-side end of this lease now takes effect no earlier than the window's end, and successors
+        // issued meanwhile are `pending` until then.
+        const untilIso = new Date(until).toISOString();
         await tx.execute({
           sql: "UPDATE family_play_leases SET activated_at = COALESCE(activated_at, ?), authority_until = CASE WHEN authority_until IS NULL OR authority_until < ? THEN ? ELSE authority_until END WHERE id = ? AND state = 'active'",
-          args: [at, until, until, lease.id],
+          args: [at, untilIso, untilIso, lease.id],
         });
       }
     }
-    await reconcileActiveBudgets(tx, lease.personId, now);
     await tx.commit();
   } catch (error) {
     try {
@@ -1073,9 +1433,14 @@ export async function getLeaseStatus(leaseId: string, client?: Client, now: Date
 }
 
 /** The meter's view of one lease (shared by both status paths, so their answers cannot drift apart). */
-function leaseStatusView(lease: PlayLease, remaining: number, startsAt: string | null, now: Date): LeaseStatus {
+function leaseStatusView(lease: PlayLease, remaining: number, fenceStartsAt: string | null, now: Date): LeaseStatus {
+  // `daily-reserve`: another unresolved gameplay lease's possible report holds this lease's day room back. The meter
+  // must not run it yet: `pending` (its meter then closes any predecessor it still runs and files the report), retried.
+  const reservePending = lease.state === "active" && lease.limitedBy === "daily-reserve";
+  const startsAt = fenceStartsAt ?? (reservePending ? new Date(now.getTime() + AUTHORITY_WINDOW_SECONDS * 1000).toISOString() : null);
   const pending = startsAt !== null;
-  const granted = lease.state === "active" && !pending && lease.authorityUntil !== null;
+  const windowLeft = lease.authorityUntil ? (Date.parse(lease.authorityUntil) - now.getTime()) / 1000 : 0;
+  const granted = lease.state === "active" && !pending && lease.authorityUntil !== null && windowLeft > 0;
   return {
     leaseId: lease.id,
     personId: lease.personId,
@@ -1094,9 +1459,11 @@ function leaseStatusView(lease: PlayLease, remaining: number, startsAt: string |
     finalSettled: lease.finalSettled,
     endedAt: lease.endedAt,
     asOf: now.toISOString(),
-    authorizedForSeconds: granted ? AUTHORITY_WINDOW_SECONDS : null,
+    // Never longer than what Family recorded (a gameplay lease's window stops at its day's end).
+    authorizedForSeconds: granted ? Math.min(AUTHORITY_WINDOW_SECONDS, windowLeft) : null,
     authorizedUntil: granted ? lease.authorityUntil : null,
     startsAt,
+    limitedBy: lease.limitedBy ?? null,
   };
 }
 
@@ -1115,7 +1482,8 @@ export async function readLeaseStatusForMeter(leaseId: string, now: Date = new D
   const PERSON = "(SELECT person_id FROM family_play_leases WHERE id = ?)";
   const tx = await beginWrite(db);
   try {
-    const [, leaseRows, fenceRows, unresolvedRows, allowanceRows, chessRows] = await tx.batch([
+    const today = zurichDayOf(now.getTime());
+    const [, leaseRows, fenceRows, unresolvedRows, allowanceRows, chessRows, dailyRows] = await tx.batch([
       // Ended and never activated ⇒ its meter can never report: resolve it (the asked lease included).
       {
         sql: `UPDATE family_play_leases SET final_settled = 1, cap_seconds = consumed_seconds
@@ -1137,6 +1505,8 @@ export async function readLeaseStatusForMeter(leaseId: string, now: Date = new D
                    OR date = (SELECT budget_date FROM family_play_leases WHERE id = ?))`,
         args: [leaseId, leaseId, leaseId],
       },
+      // Daily gameplay cap (November 22, 2026): today's row of the child — in the same batch, no extra round trip.
+      { sql: `SELECT used_seconds, extra_seconds FROM family_daily_play WHERE person_id = ${PERSON} AND day = ?`, args: [leaseId, today] },
     ]);
     const row = leaseRows.rows[0] as Record<string, unknown> | undefined;
     if (!row) {
@@ -1144,7 +1514,11 @@ export async function readLeaseStatusForMeter(leaseId: string, now: Date = new D
       return null;
     }
     const lease = rowToLease(row);
-    if (chessLeaseEndReason(lease) !== null) {
+    const unresolvedAtRead = (unresolvedRows.rows as Record<string, unknown>[]).map(rowToLease);
+    // This read ends a lease (a retired-grant chess lease, or a gameplay lease past its day), or an active lease belongs
+    // to another day than today: the sequential path (it ends the lease and derives each lease from its own day's row).
+    const otherDay = unresolvedAtRead.some((l) => l.state === "active" && isGameplayLease(l) && l.playDay && l.playDay !== today);
+    if (chessLeaseEndReason(lease) !== null || pastItsDay(lease, now) || otherDay) {
       // This read ends the chess lease: the original sequential path, byte for byte.
       await tx.rollback();
       release(tx);
@@ -1157,25 +1531,30 @@ export async function readLeaseStatusForMeter(leaseId: string, now: Date = new D
     const chessByDate = new Map((chessRows.rows as Record<string, unknown>[]).map((r) => [String(r["date"]), rowToChessAllowance(r, lease.personId, String(r["date"]))]));
     const remainingOf = (budget: BudgetRef) => (budget.kind === "paid" ? allowanceRemaining(allowance) : allowanceRemaining(chessByDate.get(budget.date) ?? null));
     const writes: { sql: string; args: (string | number | null)[] }[] = [];
-    if (lease.state === "active" && pendingUntil === null) {
-      // Grant (or extend) the exclusive authority window for this read (see recordLeaseActivation).
-      const until = new Date(now.getTime() + AUTHORITY_WINDOW_SECONDS * 1000).toISOString();
-      writes.push({
-        sql: "UPDATE family_play_leases SET activated_at = COALESCE(activated_at, ?), authority_until = CASE WHEN authority_until IS NULL OR authority_until < ? THEN ? ELSE authority_until END WHERE id = ? AND state = 'active'",
-        args: [at, until, until, lease.id],
-      });
-    }
     // reconcileActiveBudgets, in the same order and with each update visible to the next (as sequential SQL would be).
-    const unresolved = (unresolvedRows.rows as Record<string, unknown>[]).map(rowToLease);
+    const unresolved = unresolvedAtRead;
+    const dailyRow = rowToDaily(dailyRows.rows[0] as Record<string, unknown> | undefined, lease.personId, today);
     for (let i = 0; i < unresolved.length; i += 1) {
       const active = unresolved[i];
       if (active.state !== "active") continue;
       const budgetRef = budgetOf(active);
       const remaining = remainingOf(budgetRef);
       const reserve = unresolved.filter((other) => other.id !== active.id && sameBudget(budgetOf(other), budgetRef)).reduce((sum, other) => sum + outstandingSeconds(other, now), 0);
-      const budget = Math.max(active.consumedSeconds, remaining + active.consumedSeconds - reserve);
-      writes.push({ sql: "UPDATE family_play_leases SET budget_seconds = ?, cap_seconds = ?, reserve_seconds = ? WHERE id = ?", args: [budget, budget, reserve, active.id] });
-      unresolved[i] = { ...active, budgetSeconds: budget, capSeconds: budget, reserveSeconds: reserve };
+      const daily = isGameplayLease(active) ? { remaining: dailyRemainingSeconds(dailyRow), reserve: dailyReserveOf(unresolved, active.id, now, leaseDay(active, now)) } : null;
+      const derived = deriveActiveBudget(active, { remaining, reserve }, daily);
+      writes.push({ sql: "UPDATE family_play_leases SET budget_seconds = ?, cap_seconds = ?, reserve_seconds = ?, limited_by = ? WHERE id = ?", args: [derived.budget, derived.budget, derived.reserve, derived.limitedBy, active.id] });
+      unresolved[i] = { ...active, budgetSeconds: derived.budget, capSeconds: derived.budget, reserveSeconds: derived.reserve, limitedBy: derived.limitedBy };
+    }
+    // Grant (or extend) the exclusive authority window for this read (see recordLeaseActivation): not while fenced or
+    // `daily-reserve` pending, and never past the end of a gameplay lease's day.
+    const asked = unresolved.find((l) => l.id === lease.id) ?? lease;
+    const windowEnd = authorityWindowEnd(asked, now);
+    if (lease.state === "active" && pendingUntil === null && asked.limitedBy !== "daily-reserve" && windowEnd > now.getTime()) {
+      const until = new Date(windowEnd).toISOString();
+      writes.push({
+        sql: "UPDATE family_play_leases SET activated_at = COALESCE(activated_at, ?), authority_until = CASE WHEN authority_until IS NULL OR authority_until < ? THEN ? ELSE authority_until END WHERE id = ? AND state = 'active'",
+        args: [at, until, until, lease.id],
+      });
     }
     let finalLease = lease;
     if (writes.length > 0) {
@@ -1201,4 +1580,122 @@ export async function getLeasesForPerson(personId: ChildId, client?: Client): Pr
   await ensurePlayTables(db);
   const result = await db.execute({ sql: "SELECT * FROM family_play_leases WHERE person_id = ? ORDER BY issued_at ASC", args: [personId] });
   return result.rows.map((row) => rowToLease(row as Record<string, unknown>));
+}
+
+// ---------------------------------------------------------------------------
+// Daily gameplay approvals (November 22, 2026) — parent-only, exact child/day/quantity
+// ---------------------------------------------------------------------------
+
+export type DailyApproval = { id: string; personId: ChildId; day: string; extraSeconds: number; idempotencyKey: string; approvedBy: string; createdAt: string };
+
+export type DailyApprovalOutcome =
+  | { ok: true; approval: DailyApproval; replayed: boolean; daily: DailyPlayView }
+  /** The approval names a day other than today in Zurich (yesterday's, tomorrow's): nothing is granted. */
+  | { ok: false; reason: "stale-day"; today: string; daily: DailyPlayView }
+  /** The parent's view is out of date (another approval landed since): nothing is granted; re-read and decide again. */
+  | { ok: false; reason: "stale-state"; daily: DailyPlayView }
+  /** The idempotency key was already used for a different child, day or quantity: nothing is granted. */
+  | { ok: false; reason: "key-conflict" };
+
+function rowToDailyApproval(row: Record<string, unknown>): DailyApproval {
+  return {
+    id: String(row["id"]),
+    personId: row["person_id"] as ChildId,
+    day: String(row["day"]),
+    extraSeconds: Number(row["extra_seconds"]),
+    idempotencyKey: String(row["idempotency_key"]),
+    approvedBy: String(row["approved_by"]),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+/**
+ * A parent approves `minutes` extra minutes of gameplay for exactly this child and TODAY (Zurich). One write
+ * transaction: the append-only approval row and the day's `extra_seconds`; live gameplay budgets are re-derived. It
+ * never touches a wallet, a paid allowance or a price — playing still needs paid time. A replay of the same key returns
+ * the committed approval without adding again; a key reused for different content, a different day, or a view that no
+ * longer matches the stored approved total grants nothing. Callers authorize the parent session first.
+ */
+export async function approveDailyPlay(
+  input: { personId: ChildId; day: string; minutes: number; idempotencyKey: string; expectedApprovedSeconds: number; approvedBy: string; approvalId: string; now?: Date },
+  client?: Client,
+): Promise<DailyApprovalOutcome> {
+  const db = client ?? (await getDb());
+  await ensurePlayTables(db);
+  const now = input.now ?? new Date();
+  const at = now.toISOString();
+  const seconds = Math.floor(input.minutes) * 60;
+  const tx = await beginWrite(db);
+  try {
+    const existing = await tx.execute({ sql: "SELECT * FROM family_daily_play_approvals WHERE idempotency_key = ?", args: [input.idempotencyKey] });
+    if (existing.rows[0]) {
+      const approval = rowToDailyApproval(existing.rows[0] as Record<string, unknown>);
+      if (approval.personId !== input.personId || approval.day !== input.day || approval.extraSeconds !== seconds) {
+        await tx.rollback();
+        return { ok: false, reason: "key-conflict" };
+      }
+      const daily = await dailyPlayStatusFor(tx, input.personId, now);
+      await tx.commit();
+      return { ok: true, approval, replayed: true, daily };
+    }
+    const today = zurichDayOf(now.getTime());
+    const before = await dailyPlayStatusFor(tx, input.personId, now);
+    if (input.day !== today) {
+      await tx.rollback();
+      return { ok: false, reason: "stale-day", today, daily: before };
+    }
+    if (before.approvedExtraSeconds !== input.expectedApprovedSeconds) {
+      await tx.rollback();
+      return { ok: false, reason: "stale-state", daily: before };
+    }
+    const approval: DailyApproval = { id: input.approvalId, personId: input.personId, day: today, extraSeconds: seconds, idempotencyKey: input.idempotencyKey, approvedBy: input.approvedBy, createdAt: at };
+    await tx.execute({
+      sql: "INSERT INTO family_daily_play_approvals (id, person_id, day, extra_seconds, idempotency_key, approved_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      args: [approval.id, approval.personId, approval.day, approval.extraSeconds, approval.idempotencyKey, approval.approvedBy, approval.createdAt],
+    });
+    await tx.execute({
+      sql: `INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES (?, ?, 0, ?, ?)
+            ON CONFLICT(person_id, day) DO UPDATE SET extra_seconds = extra_seconds + excluded.extra_seconds, updated_at = excluded.updated_at`,
+      args: [approval.personId, approval.day, seconds, at],
+    });
+    await reconcileActiveBudgets(tx, input.personId, now);
+    const after = await dailyPlayStatusFor(tx, input.personId, now);
+    await tx.commit();
+    return { ok: true, approval, replayed: false, daily: after };
+  } catch (error) {
+    try {
+      await tx.rollback();
+    } catch {
+      /* already finished */
+    }
+    if (/UNIQUE|constraint/i.test(String((error as Error).message))) return { ok: false, reason: "key-conflict" };
+    throw error;
+  } finally {
+    release(tx);
+  }
+}
+
+/** Parent tools: each child's daily view and today's approvals (read-only). */
+export async function getDailyPlayForParent(personIds: readonly ChildId[], client?: Client, now: Date = new Date()): Promise<Record<string, { daily: DailyPlayView; approvals: DailyApproval[] }>> {
+  const db = client ?? (await getDb());
+  await ensurePlayTables(db);
+  const today = zurichDayOf(now.getTime());
+  const out: Record<string, { daily: DailyPlayView; approvals: DailyApproval[] }> = {};
+  for (const personId of personIds) {
+    const [daily, approvals] = await Promise.all([
+      dailyPlayStatusFor(db, personId, now),
+      db.execute({ sql: "SELECT * FROM family_daily_play_approvals WHERE person_id = ? AND day = ? ORDER BY created_at ASC", args: [personId, today] }),
+    ]);
+    out[personId] = { daily, approvals: approvals.rows.map((row) => rowToDailyApproval(row as Record<string, unknown>)) };
+  }
+  return out;
+}
+
+/** Test/inspection: one child's day row and per-lease day split (read-only). */
+export async function getDailyPlayLedger(personId: ChildId, day: string, client?: Client): Promise<{ row: DailyPlayRow | null; leases: { leaseId: string; seconds: number; refusedSeconds: number }[] }> {
+  const db = client ?? (await getDb());
+  await ensurePlayTables(db);
+  const row = await readDailyRow(db, personId, day);
+  const leases = await db.execute({ sql: "SELECT lease_id, seconds, refused_seconds FROM family_daily_play_lease_days WHERE person_id = ? AND day = ? ORDER BY lease_id", args: [personId, day] });
+  return { row, leases: leases.rows.map((r) => ({ leaseId: String(r["lease_id"]), seconds: Number(r["seconds"]), refusedSeconds: Number(r["refused_seconds"]) })) };
 }

@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createClient, type Client } from "@libsql/client";
-import { ensurePlayTables, endPlayLease, getLease, getLeaseStatus, getPlayState, issuePlayLease, purchasePlayBlock, readLeaseStatusForMeter, settlePlayLease } from "./family-play-db.ts";
+import { approveDailyPlay, ensurePlayTables, endPlayLease, getDailyPlayLedger, getLease, getLeaseStatus, getPlayState, issuePlayLease, purchasePlayBlock, readLeaseStatusForMeter, settlePlayLease } from "./family-play-db.ts";
+import { zurichDayStartMs } from "./family-daily-play.ts";
 import { createHeartbeat, type HeartbeatInput } from "./family-play-heartbeat.ts";
 import { resolveStudioCandidate } from "./family-studio-candidate.ts";
 import { guardScript as mirroredGuardScript } from "./family-play-guard.ts";
@@ -28,6 +29,18 @@ function observe(scenario: string, values: Record<string, number | boolean | str
   const all = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   all[scenario] = { ...(all[scenario] ?? {}), ...values };
   writeFileSync(file, JSON.stringify(all, null, 2));
+}
+
+/**
+ * Clears only the daily-cap ledger (never wallets, purchases, allowances or leases) and records a parent-approved extra
+ * hour for the fixture day, so these paid-accounting cases (some play a full 1800 s Studio block in one sitting) are not
+ * limited by the daily cap they predate. The cap's own behavior is covered by family-daily-play*.test.ts.
+ */
+async function resetDailyLedger(db: Client, day = "2026-10-04"): Promise<void> {
+  await db.execute("DELETE FROM family_daily_play");
+  await db.execute("DELETE FROM family_daily_play_lease_days");
+  await db.execute("DELETE FROM family_daily_play_approvals");
+  for (const child of ["santiago", "isabel"]) await db.execute({ sql: "INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES (?, ?, 0, 3600, 'fixture')", args: [child, day] });
 }
 
 const candidate = resolveStudioCandidate();
@@ -56,6 +69,8 @@ describe("joined Family + Studio stack", { skip: !available && "game-studio work
   let settleGate: Promise<void> | null = null;
   /** When true the fake transport fails every Family call (outage). */
   let outage = false;
+  /** Daily cap PL13/PL14: settlement reports fail (or are held) while signed status reads keep succeeding. */
+  let settleFail = false;
   /** Resolves when the next settlement report is observed by the gate (before it is held). */
   let settleObserved: (() => void) | null = null;
 
@@ -98,11 +113,15 @@ describe("joined Family + Studio stack", { skip: !available && "game-studio work
     if (process.env.PLAY_GATE_OBSERVATIONS) writeFileSync(process.env.PLAY_GATE_OBSERVATIONS, `${JSON.stringify(observations, null, 2)}\n`);
   });
   // A failed case must not leak a held gate into the next one (a held settle gate would hang every later flush).
-  beforeEach(() => {
+  beforeEach(async () => {
     statusGate = null;
     settleGate = null;
     settleObserved = null;
     outage = false;
+    settleFail = false;
+    // Daily gameplay cap (November 22, 2026): every case restarts the fake clock at t0, i.e. replays the same Zurich
+    // day; the cap is its own ledger, so each paid-accounting case starts with a fresh day (paid state is untouched).
+    await resetDailyLedger(client);
   });
 
   let stacks = 0;
@@ -122,6 +141,7 @@ describe("joined Family + Studio stack", { skip: !available && "game-studio work
       log: () => {},
       fetchImpl: async (url: string, options: { headers: Record<string, string>; body?: string }) => {
         if (outage) throw new Error("isolated outage");
+        if (settleFail && !url.endsWith("/status")) throw new Error("isolated settlement failure (status reads still succeed)");
         const id = new URL(url).pathname.split("/").at(-2)!;
         equal(options.headers["x-family-play-signature"], mod.signSettlement(key, Number(options.headers["x-family-play-timestamp"]), id, options.body || ""));
         if (url.endsWith("/status")) {
@@ -2590,5 +2610,417 @@ describe("joined Family + Studio stack", { skip: !available && "game-studio work
       server.settler.stop();
       await new Promise((r) => server.close(r));
     }
+  });
+
+  // ---- Daily gameplay cap, planner probes PL13/PL14 (November 22, 2026): the browser grant/observation path ----------
+  // The wrapper model above (the product's heartbeat controller + a modelled guard that measures what the frame really
+  // ran) drives every lease here; "actual active seconds" are the guards' own measurements, not ledger sums.
+
+  function dailyObserve(scenario: string, values: Record<string, number | boolean | string | null>): void {
+    const out = process.env.DAILY_GATE_OBSERVATIONS;
+    if (!out) return;
+    const file = join(out, "family-play-joined-daily.json");
+    const all = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    all[scenario] = { ...(all[scenario] ?? {}), ...values };
+    writeFileSync(file, JSON.stringify(all, null, 2));
+  }
+  async function freshDailyFixture(chessSeconds: number, studioSeconds: number) {
+    for (const table of ["family_daily_play", "family_daily_play_lease_days", "family_daily_play_approvals", "family_chess_allowances", "family_play_leases", "family_play_allowances"]) await client.execute(`DELETE FROM ${table}`);
+    for (const child of ["santiago", "isabel"]) {
+      await client.execute({ sql: "INSERT INTO family_chess_allowances (person_id, date, granted_seconds, consumed_seconds, created_at, updated_at) VALUES (?, 'purchased', ?, 0, 'x', 'x')", args: [child, chessSeconds] });
+      await client.execute({ sql: "INSERT INTO family_play_allowances VALUES (?, ?, 0, 'x')", args: [child, studioSeconds] });
+    }
+  }
+  type W = ReturnType<typeof wrapperModel>;
+  /**
+   * The frame's ACTUAL active seconds over the whole lease: the modelled guard measures per session and restarts its
+   * count when a new session opens, so every increment of its measurement is summed here (plus a run still open).
+   */
+  function actualTracker(w: W): () => number {
+    const g = w.guard as { ranMs: number; running: boolean; thawedAt: number };
+    let current = g.ranMs;
+    let total = 0;
+    Object.defineProperty(g, "ranMs", {
+      get: () => current,
+      set: (v: number) => { if (v > current) total += v - current; current = v; },
+      configurable: true,
+      enumerable: true,
+    });
+    return () => (total + (g.running ? Math.max(0, clock - g.thawedAt) : 0)) / 1000;
+  }
+  /** Drive wrappers on the fake clock: every step the watchdog runs (a lapsed frame freezes at its deadline), then one heartbeat each. */
+  async function drive(ws: W[], fromMs: number, toMs: number, stepMs: number, each?: (atMs: number) => void) {
+    for (let t = fromMs; t <= toMs; t += stepMs) {
+      clock = t;
+      each?.(t);
+      for (const w of ws) { w.watchdog(); w.hb.request(); }
+      await settle(30);
+    }
+  }
+  const allowanceConsumed = async (child: string, table: "family_play_allowances" | "family_chess_allowances") =>
+    Number((await client.execute({ sql: `SELECT consumed_seconds AS c FROM ${table} WHERE person_id = ?`, args: [child] })).rows[0]?.["c"] ?? 0);
+
+  it("PL13 split failure: settlements fail for 10 minutes while status reads succeed; a handoff near the cap waits (nothing runs) until the old screen's late final report lands; actual combined play stays within 1800 s and paid settlement is exact", async () => {
+    await freshDailyFixture(1800, 1800);
+    clock = t0;
+    const A = "lease-pl13-chess-a1";
+    const B = "lease-pl13-studio-b1";
+    ok((await issuePlayLease({ personId: "santiago", gameId: DAILY_CHESS_GAME_ID, mode: "play", leaseId: A, takeover: true, deviceLabel: "tablet", now: at(0) }, client)).ok);
+    const { server, base } = await stack();
+    try {
+      const wA = wrapperModel(base, A, chessCred(A, 1800, 4 * 3600));
+      const actualOfA = actualTracker(wA);
+      await drive([wA], t0, t0 + 900_000, 1500);
+      await server.settler.flush();
+      const settledBeforeFailure = (await getLease(A, client))!.consumedSeconds;
+      // Settlement breaks; status reads keep working, so the meter keeps authorizing and counting device A.
+      settleFail = true;
+      const failFrom = clock;
+      await drive([wA], t0 + 901_500, t0 + 1_500_000, 1500);
+      const meterAAtHandoff = server.store.loadLease(A)!.consumed;
+      const familyAAtHandoff = (await getLease(A, client))!.consumedSeconds;
+      // Handoff near the cap: device B opens a Studio game (takeover). Family cannot know A's unsettled play, so it holds
+      // back A's exact wall-time bound: B is `daily-reserve` and the meter is told `pending`.
+      clock = t0 + 1_501_000;
+      const b = await issuePlayLease({ personId: "santiago", gameId: "paid-game-1", mode: "play", leaseId: B, takeover: true, deviceLabel: "computer", now: new Date(clock) }, client);
+      ok(b.ok);
+      const bLimitedAtIssue = b.ok ? (b.lease.limitedBy ?? null) : null;
+      const wB = wrapperModel(base, B, credFor(B, 1800, 4 * 3600));
+      const actualOfB = actualTracker(wB);
+      const bSendsBefore = wB.sends.length;
+      await drive([wA, wB], t0 + 1_502_000, t0 + 1_502_000 + 120_000, 1500);
+      const bActualDuringFailure = actualOfB();
+      const bHeartbeatsDuringFailure = wB.sends.length - bSendsBefore;
+      const bMeterDuringFailure = server.store.loadLease(B)?.consumed ?? 0;
+      const aActualAtHandoff = actualOfA();
+      // Settlement comes back: A's late final report lands; B starts with exactly what is left of the day.
+      settleFail = false;
+      const failSeconds = (clock - failFrom) / 1000;
+      await server.settler.flush();
+      const aFinal = (await getLease(A, client))!;
+      let bEnded = false;
+      for (let t = clock + 1500; t <= clock + 1_200_000 && !bEnded; t += 1500) {
+        await drive([wB], t, t, 1500);
+        bEnded = server.store.loadLease(B)?.state === "ended";
+      }
+      await server.settler.flush();
+      const bFinal = (await getLease(B, client))!;
+      const meterA = server.store.loadLease(A)!;
+      const meterB = server.store.loadLease(B)!;
+      const actualA = actualOfA();
+      const actualB = actualOfB();
+      const ledger = await getDailyPlayLedger("santiago", "2026-10-04", client);
+      const daily = (await getPlayState("santiago", client, new Date(clock))).daily;
+      const chessUsed = await allowanceConsumed("santiago", "family_chess_allowances");
+      const studioUsed = await allowanceConsumed("santiago", "family_play_allowances");
+      const observed = {
+        settledBeforeFailureSeconds: settledBeforeFailure,
+        settlementFailureSeconds: failSeconds,
+        meterAAtHandoffSeconds: meterAAtHandoff,
+        familyAAtHandoffSeconds: familyAAtHandoff,
+        bLimitedAtIssue,
+        bHeartbeatsDuringFailure,
+        bActualActiveSecondsDuringFailure: bActualDuringFailure,
+        bMeterSecondsDuringFailure: bMeterDuringFailure,
+        aActualActiveSecondsAtHandoff: aActualAtHandoff,
+        aActualActiveSeconds: actualA,
+        bActualActiveSeconds: actualB,
+        combinedActualActiveSeconds: actualA + actualB,
+        combinedActualWithinCap: actualA + actualB <= 1800 + 1e-6,
+        aMeterSeconds: meterA.consumed,
+        aFamilySeconds: aFinal.consumedSeconds,
+        aPaidExact: aFinal.consumedSeconds === Math.ceil(meterA.consumed) && chessUsed === aFinal.consumedSeconds,
+        bMeterSeconds: meterB.consumed,
+        bFamilySeconds: bFinal.consumedSeconds,
+        bPaidExact: bFinal.consumedSeconds === Math.ceil(meterB.consumed) && studioUsed === bFinal.consumedSeconds,
+        bEndReason: String(meterB.endReason),
+        bBudgetAfterRecovery: bFinal.budgetSeconds,
+        bBudgetIsExactRoom: bFinal.budgetSeconds === 1800 - aFinal.consumedSeconds - 30 - 3,
+        bTailMeasuredSeconds: (meterB as unknown as { graceConsumed?: number }).graceConsumed ?? 0,
+        bTailBookedSeconds: bFinal.graceSeconds ?? 0,
+        bTailBookedEqualsMeasured: (bFinal.graceSeconds ?? 0) === Math.floor((meterB as unknown as { graceConsumed?: number }).graceConsumed ?? 0),
+        dailyUsedSeconds: daily.usedSeconds,
+        dailyBlocked: daily.blocked,
+        ledgerLeaseSecondsSum: ledger.leases.reduce((sum, l) => sum + l.seconds, 0),
+        ledgerRefusedSeconds: ledger.leases.reduce((sum, l) => sum + l.refusedSeconds, 0),
+      };
+      dailyObserve("PL13", Object.fromEntries(Object.entries(observed).map(([k, v]) => [`browserCase${k[0].toUpperCase()}${k.slice(1)}`, v])));
+      equal(bLimitedAtIssue, "daily-reserve");
+      equal(bActualDuringFailure, 0);
+      equal(bMeterDuringFailure, 0);
+      ok(observed.combinedActualWithinCap, JSON.stringify(observed));
+      ok(observed.aPaidExact && observed.bPaidExact, JSON.stringify(observed));
+      ok(observed.bBudgetIsExactRoom, JSON.stringify(observed));
+      // The day books what was played: A, B and B's save tail as the meter measured it (never a flat reservation).
+      equal(daily.usedSeconds, aFinal.consumedSeconds + bFinal.consumedSeconds + observed.bTailBookedSeconds);
+      ok(observed.bActualActiveSeconds - meterB.consumed <= 30 + 1e-6);
+      equal(observed.ledgerRefusedSeconds, 0);
+    } finally {
+      server.settler.stop();
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  it("PL14 midnight: a pause spanning midnight with held-back reports is attributed exactly to its day; yesterday's approved extra time expires; today's allowance is usable at once; continuous play freezes at midnight", async () => {
+    await freshDailyFixture(2700, 900);
+    const midnight = zurichDayStartMs("2026-10-05"); // 2026-10-04T22:00:00Z (CEST)
+    const day1 = "2026-10-04";
+    const day2 = "2026-10-05";
+    // Earlier that day: 1500 s already played; the parent approves 10 extra minutes (limit 2400).
+    await client.execute({ sql: "INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES ('santiago', ?, 1500, 0, 'fixture')", args: [day1] });
+    clock = midnight - 3_600_000;
+    const appr = await approveDailyPlay({ personId: "santiago", day: day1, minutes: 10, idempotencyKey: "dpa-pl14-0001", expectedApprovedSeconds: 0, approvedBy: "parent@example.test", approvalId: "dpa-pl14", now: new Date(clock) }, client);
+    ok(appr.ok);
+    const { server, base } = await stack();
+    try {
+      // (a) Santiago: chess 23:50:00–23:58:30, reports held from 23:57; paused through midnight; resumes at 00:00:40.
+      const L1 = "lease-pl14-sant-l1";
+      clock = midnight - 600_000;
+      const l1 = await issuePlayLease({ personId: "santiago", gameId: DAILY_CHESS_GAME_ID, mode: "play", leaseId: L1, takeover: true, deviceLabel: "tablet", now: new Date(clock) }, client);
+      ok(l1.ok);
+      const w1 = wrapperModel(base, L1, chessCred(L1, 900, 4 * 3600));
+      const actual1 = actualTracker(w1);
+      let releaseReports!: () => void;
+      await drive([w1], midnight - 600_000, midnight - 90_000, 1500, (t) => {
+        if (t >= midnight - 180_000 && settleGate === null) settleGate = new Promise<void>((r) => { releaseReports = r; });
+      });
+      clock = midnight - 90_000;
+      w1.pause();
+      await settle(40);
+      const l1ActualBeforePause = actual1();
+      await drive([w1], midnight - 88_500, midnight - 30_000, 1500); // paused heartbeats until 23:59:30
+      // The paused tablet sleeps through midnight (no heartbeat at all) and wakes at 00:00:40: its first report then.
+      await drive([w1], midnight + 40_000, midnight + 40_000, 1500);
+      const l1MeterAfterMidnight = server.store.loadLease(L1)!;
+      // The new day's lease: issued at once, not held by yesterday's unreported seconds.
+      clock = midnight + 41_000;
+      const L2 = "lease-pl14-sant-l2";
+      const l2 = await issuePlayLease({ personId: "santiago", gameId: DAILY_CHESS_GAME_ID, mode: "play", leaseId: L2, takeover: true, deviceLabel: "tablet", now: new Date(clock) }, client);
+      ok(l2.ok);
+      const w2 = wrapperModel(base, L2, chessCred(L2, 1800, 4 * 3600));
+      const actual2 = actualTracker(w2);
+      await drive([w2], midnight + 41_000, midnight + 341_000, 1500);
+      clock = midnight + 342_000;
+      await w2.end("left", true);
+      w2.hb.stop();
+      const l2ActualBeforeRelease = actual2();
+      // The held reports of the evening are delivered only now (after the new day's play).
+      releaseReports();
+      settleGate = null;
+      await server.settler.flush();
+      const famL1 = (await getLease(L1, client))!;
+      const famL2 = (await getLease(L2, client))!;
+      const d1 = await getDailyPlayLedger("santiago", day1, client);
+      const d2 = await getDailyPlayLedger("santiago", day2, client);
+      const viewDay2 = (await getPlayState("santiago", client, new Date(clock))).daily;
+      // (b) Isabel plays continuously from 23:59:00 across midnight: her frame's authority stops AT midnight.
+      const L3 = "lease-pl14-isab-l3";
+      clock = midnight - 60_000;
+      ok((await issuePlayLease({ personId: "isabel", gameId: DAILY_CHESS_GAME_ID, mode: "play", leaseId: L3, takeover: true, deviceLabel: "tablet", now: new Date(clock) }, client)).ok);
+      const w3 = mod.mintPlayCredential(key, { sub: "isabel", scope: "lease", gid: DAILY_CHESS_GAME_ID, lid: L3, mode: "play", metered: true, budget: 900, iat: Math.floor(clock / 1000), exp: Math.floor(clock / 1000) + 3600, jti: L3 });
+      const w3m = wrapperModel(base, L3, w3);
+      const actual3 = actualTracker(w3m);
+      await drive([w3m], midnight - 60_000, midnight + 30_000, 1000);
+      await server.settler.flush();
+      const meterL3 = server.store.loadLease(L3)!;
+      const famL3 = (await getLease(L3, client))!;
+      clock = midnight + 31_000;
+      const L4 = "lease-pl14-isab-l4";
+      ok((await issuePlayLease({ personId: "isabel", gameId: DAILY_CHESS_GAME_ID, mode: "play", leaseId: L4, takeover: true, deviceLabel: "tablet", now: new Date(clock) }, client)).ok);
+      const w4 = wrapperModel(base, L4, mod.mintPlayCredential(key, { sub: "isabel", scope: "lease", gid: DAILY_CHESS_GAME_ID, lid: L4, mode: "play", metered: true, budget: 900, iat: Math.floor(clock / 1000), exp: Math.floor(clock / 1000) + 3600, jti: L4 }));
+      const actual4 = actualTracker(w4);
+      await drive([w4], midnight + 31_000, midnight + 91_000, 1000);
+      clock = midnight + 92_000;
+      await w4.end("left", true);
+      w4.hb.stop();
+      await server.settler.flush();
+      const famL4 = (await getLease(L4, client))!;
+      const i1 = await getDailyPlayLedger("isabel", day1, client);
+      const i2 = await getDailyPlayLedger("isabel", day2, client);
+      const observed = {
+        l1ActualActiveSeconds: actual1(),
+        l1ActualBeforePauseSeconds: l1ActualBeforePause,
+        l1MeterEndReason: String(l1MeterAfterMidnight.endReason),
+        l1FamilyEndReason: String(famL1.endReason),
+        l1FamilyEndedAtMidnight: famL1.endedAt === new Date(midnight).toISOString(),
+        l1FamilySeconds: famL1.consumedSeconds,
+        l1MeterSeconds: l1MeterAfterMidnight.consumed,
+        day1UsedSeconds: d1.row?.usedSeconds ?? 0,
+        day1ExpectedSeconds: 1500 + famL1.consumedSeconds,
+        day1L1Seconds: d1.leases.find((l) => l.leaseId === L1)?.seconds ?? 0,
+        day2L1Seconds: d2.leases.find((l) => l.leaseId === L1)?.seconds ?? 0,
+        day1LimitSeconds: 1800 + (d1.row?.extraSeconds ?? 0),
+        l2IssuedLimitedBy: l2.ok ? (l2.lease.limitedBy ?? null) : "refused",
+        l2IssueBudgetSeconds: l2.ok ? l2.lease.budgetSeconds : -1,
+        l2ActualActiveSeconds: l2ActualBeforeRelease,
+        l2FamilySeconds: famL2.consumedSeconds,
+        day2UsedSeconds: d2.row?.usedSeconds ?? 0,
+        day2ApprovedExtraSeconds: viewDay2.approvedExtraSeconds,
+        day2LimitSeconds: viewDay2.limitSeconds,
+        l3ActualActiveSeconds: actual3(),
+        l3MeterSeconds: meterL3.consumed,
+        l3MeterEndReason: String(meterL3.endReason),
+        l3FamilySeconds: famL3.consumedSeconds,
+        isabelDay1Seconds: i1.row?.usedSeconds ?? 0,
+        isabelDay2Seconds: i2.row?.usedSeconds ?? 0,
+        l4ActualActiveSeconds: actual4(),
+        l4FamilySeconds: famL4.consumedSeconds,
+      };
+      dailyObserve("PL14", observed);
+      equal(observed.l1MeterEndReason, "day-ended");
+      equal(observed.l1FamilyEndedAtMidnight, true);
+      equal(observed.day1UsedSeconds, observed.day1ExpectedSeconds);
+      equal(observed.day2L1Seconds, 0);
+      ok(Math.abs(observed.l1ActualActiveSeconds - famL1.consumedSeconds) < 1, JSON.stringify(observed));
+      ok(observed.l2IssuedLimitedBy !== "daily-reserve" && observed.l2IssuedLimitedBy !== "refused", JSON.stringify(observed));
+      equal(observed.l2IssueBudgetSeconds, 1797);
+      equal(observed.day2ApprovedExtraSeconds, 0);
+      equal(observed.day2LimitSeconds, 1800);
+      equal(observed.day2UsedSeconds, famL2.consumedSeconds);
+      ok(Math.abs(observed.l2ActualActiveSeconds - famL2.consumedSeconds) < 1, JSON.stringify(observed));
+      ok(observed.l3ActualActiveSeconds <= 60 + 1e-6, JSON.stringify(observed));
+      equal(observed.isabelDay1Seconds, famL3.consumedSeconds);
+      equal(observed.isabelDay2Seconds, famL4.consumedSeconds);
+      ok(Math.abs(observed.l4ActualActiveSeconds - famL4.consumedSeconds) < 1, JSON.stringify(observed));
+    } finally {
+      server.settler.stop();
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  // ---- PL16 (held-out, November 22, 2026, review round 3): the Studio save tail is booked only as actually played ------
+  // Studio game on the browser grant path; the day already has 1500 s settled, so the lease stops counting at 267 s and
+  // keeps 30 s for its tail plus the 3 s stop margin. Each case checks independently: the frame's ACTUAL run (guard tracker), the meter's paid
+  // and tail counters, Family's paid debit (allowance) and booked tail, the day ledger, and a second device's reserve.
+
+  type TailMeter = { consumed: number; graceConsumed?: number; state: string; endReason: string | null };
+  async function tailFixture() {
+    await freshDailyFixture(1800, 900);
+    await client.execute({ sql: "INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES ('santiago', '2026-10-04', 1500, 0, 'earlier today')", args: [] });
+  }
+  /** Drive one wrapper until its meter lease enters the save tail; returns the instant. */
+  async function untilGrace(server: { store: { loadLease: (id: string) => unknown } }, w: W, lid: string, fromMs: number, stepMs = 1000, nearBudget?: () => void) {
+    for (let t = fromMs; t <= fromMs + 600_000; t += stepMs) {
+      const m = server.store.loadLease(lid) as (TailMeter & { budget?: number }) | null;
+      if (nearBudget && m && typeof m.budget === "number" && m.consumed >= m.budget - 3) nearBudget();
+      await drive([w], t, t, stepMs);
+      if ((server.store.loadLease(lid) as TailMeter | null)?.state === "grace") return t;
+    }
+    throw new Error("never reached the save tail");
+  }
+  async function tailCase(label: string, plan: { holdAtGrace: boolean; tailPlaySeconds: number | "all"; handoffAfterSeconds?: number }) {
+    await tailFixture();
+    clock = t0;
+    const A = `lease-pl16-${label}-a`;
+    ok((await issuePlayLease({ personId: "santiago", gameId: "paid-game-1", mode: "play", leaseId: A, takeover: true, deviceLabel: "computer", now: at(0) }, client)).ok);
+    const { server, base } = await stack();
+    const obs: Record<string, number | boolean | string | null> = {};
+    try {
+      const wA = wrapperModel(base, A, credFor(A, 900, 4 * 3600));
+      const actualA = actualTracker(wA);
+      let release: (() => void) | null = null;
+      // With `holdAtGrace`, the exhaustion report (and every later one) is held: Family keeps authorizing the frame, so
+      // the tail can genuinely be played (with prompt reports Family ends the lease and the frame freezes within ~2 s).
+      // The hold starts a few seconds BEFORE the budget is reached, so the exhaustion report itself is held.
+      const graceAt = await untilGrace(server, wA, A, t0, 1000, plan.holdAtGrace ? () => { if (!release) settleGate = new Promise<void>((r) => { release = r; }); } : undefined);
+      const actualAtGrace = actualA();
+      let B: string | null = null;
+      let wB: W | null = null;
+      let actualB: (() => number) | null = null;
+      let bLimitedAtIssue: string | null = null;
+      const tailEndWanted = plan.tailPlaySeconds === "all" ? 40 : plan.tailPlaySeconds;
+      for (let sec = 1; sec <= tailEndWanted; sec += 1) {
+        if (plan.handoffAfterSeconds !== undefined && sec === plan.handoffAfterSeconds + 1) {
+          B = `lease-pl16-${label}-b`;
+          clock = graceAt + sec * 1000 - 500;
+          const b = await issuePlayLease({ personId: "santiago", gameId: DAILY_CHESS_GAME_ID, mode: "play", leaseId: B, takeover: true, deviceLabel: "tablet", now: new Date(clock) }, client);
+          ok(b.ok, JSON.stringify(b));
+          bLimitedAtIssue = b.ok ? (b.lease.limitedBy ?? null) : null;
+          wB = wrapperModel(base, B, chessCred(B, 1800, 4 * 3600));
+          actualB = actualTracker(wB);
+        }
+        await drive(wB ? [wA, wB] : [wA], graceAt + sec * 1000, graceAt + sec * 1000, 1000);
+      }
+      const tailActualBeforeClose = actualA() - actualAtGrace;
+      // The child closes the game now (the real wrapper's end contract: guard stop acknowledgment, then /end).
+      clock += 500;
+      await wA.end("left", true);
+      wA.hb.stop();
+      const bActualWhileHeld = actualB ? actualB() : null;
+      const bMeterWhileHeld = B ? (server.store.loadLease(B) as TailMeter | null)?.consumed ?? 0 : null;
+      if (release) { (release as () => void)(); settleGate = null; }
+      await server.settler.flush();
+      const meterA = server.store.loadLease(A) as TailMeter;
+      const famA = (await getLease(A, client))!;
+      let bFinal = null as null | Awaited<ReturnType<typeof getLease>>;
+      if (B && wB) {
+        for (let t = clock + 1000; t <= clock + 400_000 && (server.store.loadLease(B) as TailMeter | null)?.state !== "ended"; t += 1000) await drive([wB], t, t, 1000);
+        await server.settler.flush();
+        bFinal = await getLease(B, client);
+      }
+      const daily = (await getPlayState("santiago", client, new Date(clock))).daily;
+      const ledger = await getDailyPlayLedger("santiago", "2026-10-04", client);
+      Object.assign(obs, {
+        aActualActiveSeconds: actualA(),
+        aActualBeyondBudgetSeconds: actualA() - meterA.consumed,
+        aTailActualBeforeCloseSeconds: tailActualBeforeClose,
+        aMeterPaidSeconds: meterA.consumed,
+        aMeterTailSeconds: meterA.graceConsumed ?? 0,
+        aFamilyPaidSeconds: famA.consumedSeconds,
+        aFamilyTailBookedSeconds: famA.graceSeconds ?? 0,
+        aTailBookedEqualsMeasured: (famA.graceSeconds ?? 0) === Math.floor(meterA.graceConsumed ?? 0),
+        aUnmeasuredRunBeyondTailSeconds: actualA() - meterA.consumed - (meterA.graceConsumed ?? 0),
+        aTailWithinWindow: (meterA.graceConsumed ?? 0) <= 30,
+        studioAllowanceConsumedSeconds: await allowanceConsumed("santiago", "family_play_allowances"),
+        paidDebitExcludesTail: (await allowanceConsumed("santiago", "family_play_allowances")) === famA.consumedSeconds,
+        bLimitedAtIssue,
+        bActualSecondsWhileReportsHeld: bActualWhileHeld,
+        bMeterSecondsWhileReportsHeld: bMeterWhileHeld,
+        bBudgetAfterReport: bFinal ? bFinal.budgetSeconds : null,
+        bBudgetIsExactRoom: bFinal ? bFinal.budgetSeconds === 1800 - 1500 - famA.consumedSeconds - (famA.graceSeconds ?? 0) - 3 : null,
+        bPlayedSeconds: bFinal ? bFinal.consumedSeconds : null,
+        bActualActiveSeconds: actualB ? actualB() : null,
+        dailyUsedSeconds: daily.usedSeconds,
+        dailyEqualsPlayed: daily.usedSeconds === 1500 + famA.consumedSeconds + (famA.graceSeconds ?? 0) + (bFinal?.consumedSeconds ?? 0),
+        dailyRemainingSeconds: daily.remainingSeconds,
+        ledgerRefusedSeconds: ledger.leases.reduce((sum, l) => sum + l.refusedSeconds, 0),
+        actualTodayWithinLimit: 1500 + actualA() + (actualB ? actualB() : 0) <= 1800 + 1e-6,
+      });
+      return obs;
+    } finally {
+      settleGate = null;
+      server.settler.stop();
+      await new Promise((r) => server.close(r));
+    }
+  }
+
+  it("PL16 save tail booked only as played: immediate close, partial (12 s) and full window, and a handoff during the tail with a late final report", async () => {
+    const immediate = await tailCase("immediate", { holdAtGrace: false, tailPlaySeconds: 0 });
+    const partial = await tailCase("partial", { holdAtGrace: true, tailPlaySeconds: 12 });
+    const full = await tailCase("full", { holdAtGrace: true, tailPlaySeconds: "all" });
+    const handoff = await tailCase("handoff", { holdAtGrace: true, tailPlaySeconds: 20, handoffAfterSeconds: 8 });
+    const all: Record<string, number | boolean | string | null> = {};
+    for (const [k, o] of Object.entries({ immediate, partial, full, handoff })) for (const [key, v] of Object.entries(o)) all[`${k}${key[0].toUpperCase()}${key.slice(1)}`] = v;
+    dailyObserve("PL16", all);
+    for (const o of [immediate, partial, full, handoff]) {
+      equal(o.aMeterPaidSeconds, 267);
+      equal(o.aFamilyPaidSeconds, 267);
+      equal(o.paidDebitExcludesTail, true);
+      equal(o.aTailBookedEqualsMeasured, true, JSON.stringify(o));
+      equal(o.aTailWithinWindow, true);
+      equal(o.dailyEqualsPlayed, true, JSON.stringify(o));
+      equal(o.ledgerRefusedSeconds, 0);
+      equal(o.actualTodayWithinLimit, true, JSON.stringify(o));
+      // What the frame ran beyond its counted play is the measured tail, plus at most the never-charged stop margin.
+      ok((o.aUnmeasuredRunBeyondTailSeconds as number) >= -1e-6 && (o.aUnmeasuredRunBeyondTailSeconds as number) <= 3, JSON.stringify(o));
+    }
+    ok((immediate.aMeterTailSeconds as number) <= 2, JSON.stringify(immediate));
+    ok((partial.aMeterTailSeconds as number) >= 12 && (partial.aMeterTailSeconds as number) <= 14, JSON.stringify(partial));
+    equal(full.aMeterTailSeconds, 30);
+    equal(full.aFamilyTailBookedSeconds, 30);
+    equal(handoff.bLimitedAtIssue, "daily-reserve");
+    equal(handoff.bActualSecondsWhileReportsHeld, 0);
+    equal(handoff.bMeterSecondsWhileReportsHeld, 0);
+    equal(handoff.bBudgetIsExactRoom, true, JSON.stringify(handoff));
   });
 });

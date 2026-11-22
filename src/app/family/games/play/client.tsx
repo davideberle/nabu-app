@@ -35,12 +35,14 @@ import { cn } from "@/components/ui/nabu";
 import { assistantProfileById } from "@/data/family-assistant";
 import type { ChildId } from "@/lib/family-assistant-turn";
 import { childShellDestinationHref, guardedPlayHref } from "@/lib/family-child-shell";
-import { createGamesClient, deviceLabel, newIdempotencyKey, type LeaseGrant, type StudioAccess, type TickView } from "@/lib/family-games-client";
+import { createGamesClient, dailyStopFor, deviceLabel, newIdempotencyKey, type LeaseGrant, type StudioAccess, type TickView } from "@/lib/family-games-client";
 import { CHESS_BLOCK_COINS, CHESS_BLOCK_SECONDS, PLAY_BLOCK_COINS, PLAY_BLOCK_SECONDS, formatPlayClock, isDailyChessGame } from "@/lib/family-play";
 import { createHeartbeat, type HeartbeatInput } from "@/lib/family-play-heartbeat";
 import { createLearningClient } from "@/lib/family-learning-client";
 import { currentNativeSupport } from "@/lib/family-native-games";
 import { fireStudioStartAudio } from "@/lib/family-studio-audio";
+import type { DailyPlayView } from "@/lib/family-daily-play";
+import { DailyPlayNotice } from "@/components/family/daily-play-notice";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-500";
@@ -71,6 +73,8 @@ type Phase =
   | { kind: "rolling-over" }
   | { kind: "rollover-failed"; leaseId: string; why: "timeout" | "rejected" }
   | { kind: "needs-time"; balance: number | null; remaining: number }
+  /** Today's shared gameplay cap is reached (November 22, 2026): no purchase is offered; a parent's approval for today reopens play. */
+  | { kind: "daily-cap"; daily: DailyPlayView | null }
   | { kind: "held"; heldBy: { gameId: string; deviceLabel: string | null } }
   | { kind: "playing"; grant: LeaseGrant; studio: StudioAccess; tick: TickView | null; paused: boolean; hidden: boolean; offline: boolean; handover: boolean; lapsed: boolean; armed: boolean }
   | { kind: "ended"; reason: "exhausted" | "ended" | "replaced" | "left" | "expired" | "day-ended"; remaining: number | null }
@@ -103,6 +107,18 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
    */
   const frameOriginOf = useCallback((studio: StudioAccess) => (chess ? window.location.origin : new URL(studio.url).origin), [chess]);
 
+  /**
+   * A lease the meter stopped at its budget may have stopped at the DAILY cap rather than at the end of bought time:
+   * Family's state decides (server numbers). Then the child sees the daily notice — no purchase offer — and the bought
+   * time that is left stays visible as kept.
+   */
+  const showDailyCapIfReached = useCallback((leaseId: string) => {
+    void dailyStopFor(client, child, leaseId).then((daily) => {
+      if (!daily) return;
+      setPhase((p) => (p.kind === "ended" && p.reason === "exhausted" ? { kind: "daily-cap", daily } : p));
+    });
+  }, [client, child]);
+
   // ---- lease acquisition ----------------------------------------------
   useEffect(() => {
     const controller = new AbortController();
@@ -111,6 +127,10 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
       const grant = await client.lease(child, { gameId, mode: "play", takeover, device: deviceLabel() }, controller.signal);
       if (controller.signal.aborted) return;
       if (!grant.ok) {
+        if (grant.failure === "daily-cap") {
+          setPhase({ kind: "daily-cap", daily: (grant.detail as { daily?: DailyPlayView } | undefined)?.daily ?? null });
+          return;
+        }
         if (grant.failure === "no-allowance") {
           const detail = grant.detail as { remainingSeconds?: number } | undefined;
           const state = await client.state(child, controller.signal);
@@ -402,6 +422,7 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
             void stopFrame(leaseId, origin).then((stopped) => client.end(studio, leaseId, "stopped", stopped, observationRef.current));
             setPhase({ kind: "ended", reason, remaining: detail?.remainingSeconds ?? null });
             void client.release(child, leaseId, detail?.endReason ?? "ended");
+            if (reason === "exhausted") showDailyCapIfReached(leaseId);
             return;
           }
           // Meter unreachable or refusing: fail closed — freeze the frame NOW, count nothing, keep retrying.
@@ -434,6 +455,7 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
           void stopFrame(leaseId, origin).then((stopped) => client.end(studio, leaseId, "stopped", stopped, observationRef.current));
           setPhase({ kind: "ended", reason: tick.endReason === "day-ended" ? tick.endReason : tick.endReason === "replaced" ? "replaced" : "exhausted", remaining: tick.remainingSeconds });
           void client.release(child, leaseId, tick.endReason ?? "exhausted");
+          if (tick.endReason !== "day-ended" && tick.endReason !== "replaced") showDailyCapIfReached(leaseId);
           return;
         }
         // The deadline counts from the instant THIS request was sent (the meter's own window started no earlier),
@@ -484,6 +506,13 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
     if (outcome.ok) {
       keyRef.current = null;
       setAttempt((n) => n + 1);
+      return;
+    }
+    if (outcome.failure === "daily-cap") {
+      // Nothing was debited: today's gameplay is used up, so buying would not let the child play.
+      keyRef.current = null;
+      setPhase({ kind: "daily-cap", daily: (outcome.detail as { daily?: DailyPlayView } | undefined)?.daily ?? null });
+      void client.state(child).then((s) => { if (s.ok && s.value.daily) setPhase((p) => (p.kind === "daily-cap" ? { kind: "daily-cap", daily: s.value.daily ?? null } : p)); });
       return;
     }
     if (outcome.failure === "insufficient") {
@@ -545,6 +574,16 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
             <Link href={gamesHref} className={cn(pillClass, "bg-primary text-secondary hover:bg-secondary")}>Back to Games</Link>
           </div>
         </section>
+      ) : phase.kind === "daily-cap" ? (
+        <section aria-label="Spielzeit heute vorbei" className="m-6 flex max-w-md flex-col gap-3 rounded-3xl border border-primary bg-primary p-5" data-daily-cap>
+          <h2 className="text-xl font-semibold">Für heute ist Schluss mit Spielen</h2>
+          <DailyPlayNotice daily={phase.daily ?? { day: "", capSeconds: 1800, approvedExtraSeconds: 0, limitSeconds: 1800, usedSeconds: 1800, remainingSeconds: 0, blocked: true, resetsAt: "" }} compact />
+          <p className="text-sm text-secondary">Morgen gibt es wieder {Math.round((phase.daily?.capSeconds ?? 1800) / 60)} Minuten.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")} data-daily-retry>↻ Papa hat Ja gesagt</button>
+            <Link href={gamesHref} className={cn(pillClass, "bg-primary text-secondary hover:bg-secondary")}>Back to Games</Link>
+          </div>
+        </section>
       ) : phase.kind === "held" ? (
         <section aria-label="Game open elsewhere" className="m-6 flex max-w-md flex-col gap-3 rounded-3xl border border-primary bg-primary p-5">
           <h2 className="text-xl font-semibold">You&rsquo;re already playing on {phase.heldBy.deviceLabel ? `a ${phase.heldBy.deviceLabel}` : "another screen"}</h2>
@@ -565,12 +604,15 @@ export function GuardedPlayClient({ child, gameId }: { child: ChildId; gameId: s
         </section>
       ) : phase.kind === "ended" ? (
         <section aria-label="Play ended" className="m-6 flex max-w-md flex-col gap-3 rounded-3xl border border-primary bg-primary p-5">
-          <h2 className="text-xl font-semibold">{phase.reason === "day-ended" ? "Free daily chess has ended" : phase.reason === "exhausted" ? "Time's up!" : phase.reason === "replaced" ? "You continued on another screen" : phase.reason === "expired" ? "This play session timed out" : "Game closed"}</h2>
+          <h2 className="text-xl font-semibold">{phase.reason === "day-ended" ? "Ein neuer Tag hat begonnen" : phase.reason === "exhausted" ? "Time's up!" : phase.reason === "replaced" ? "You continued on another screen" : phase.reason === "expired" ? "This play session timed out" : "Game closed"}</h2>
           <p className="text-sm text-secondary">
-            {phase.reason === "day-ended" ? `Chess now costs 🪙 ${CHESS_BLOCK_COINS} for ${CHESS_BLOCK_SECONDS / 60} minutes from your wallet — only if you choose to buy it.` : phase.reason === "exhausted" ? `Your ${chess ? "chess" : "play"} time is used up. Buying another ${block.seconds / 60} minutes costs 🪙 ${block.coins} — only if you choose to.` : "Your remaining time is kept."}
+            {phase.reason === "day-ended" ? "Um Mitternacht beginnt die Spielzeit neu. Tippe auf «Weiter», um mit der Zeit von heute weiterzuspielen. Deine gekaufte Zeit bleibt." : phase.reason === "exhausted" ? `Your ${chess ? "chess" : "play"} time is used up. Buying another ${block.seconds / 60} minutes costs 🪙 ${block.coins} — only if you choose to.` : "Your remaining time is kept."}
           </p>
           <div className="flex flex-wrap gap-2">
-            {phase.reason === "exhausted" || phase.reason === "day-ended" ? (
+            {phase.reason === "day-ended" ? (
+              // Daily cap (Nov 22, 2026): a lease never runs past its day; the next lease uses the new day's time (no purchase).
+              <button type="button" onClick={() => setAttempt((n) => n + 1)} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")} data-day-ended-continue>Weiter</button>
+            ) : phase.reason === "exhausted" ? (
               <button type="button" onClick={() => setPhase({ kind: "needs-time", balance: null, remaining: 0 })} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")}>Buy more time</button>
             ) : phase.reason !== "left" ? (
               <button type="button" onClick={() => setAttempt((n) => n + 1)} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")}>Play again</button>

@@ -4,7 +4,7 @@ import { isAdminEmail } from "@/lib/access";
 import { CHILD_IDS } from "@/lib/family-assistant-turn";
 import { getBoardConfig, getCompletionsFromWeek, getRedemptionsFromWeek } from "@/lib/family-db";
 import { NO_STORE } from "@/lib/family-games-auth";
-import { chessStatusFor, getPurchasesFromWeek } from "@/lib/family-play-db";
+import { chessStatusFor, getDailyPlayForParent, getPurchasesFromWeek } from "@/lib/family-play-db";
 import { readChessViews } from "@/lib/family-chess-records-db";
 import { getDb } from "@/lib/db";
 import { FAMILY_WALLET_EPOCH_WEEK } from "@/lib/family-wallet";
@@ -35,8 +35,11 @@ export async function GET() {
   ]);
   const chess = Object.fromEntries(await Promise.all(CHILD_IDS.map(async (child) => [child, await chessStatusFor(db, child)] as const)));
   const chessGames = await readChessViews(db).catch(() => null);
+  // Daily gameplay cap (November 22, 2026): today's used/limit/remaining and approvals per child. A failure here is
+  // `null` (the card then says it cannot show or approve), never a broken page and never a guessed number.
+  const dailyPlay = await getDailyPlayForParent(CHILD_IDS, db, now).catch(() => null);
   return NextResponse.json(
-    { generatedAt: now.toISOString(), today: familyTodayInZurich(now), epochWeek: FAMILY_WALLET_EPOCH_WEEK, completions, redemptions, purchases, config, chess, chessGames },
+    { generatedAt: now.toISOString(), today: familyTodayInZurich(now), epochWeek: FAMILY_WALLET_EPOCH_WEEK, completions, redemptions, purchases, config, chess, chessGames, dailyPlay },
     { headers: NO_STORE },
   );
 }

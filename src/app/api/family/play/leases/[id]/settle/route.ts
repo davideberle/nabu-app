@@ -28,7 +28,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const end = body.end === true;
   const endReason = typeof body.endReason === "string" ? body.endReason.slice(0, 60) : null;
   const measuredAt = typeof body.measuredAt === "number" && Number.isFinite(body.measuredAt) ? body.measuredAt : null;
-  const outcome = await settlePlayLease({ leaseId: id, consumedSeconds: body.consumedSeconds, end, endReason, measuredAt });
+  // `graceSeconds` (daily cap, Nov 22, 2026): the meter's measured save tail; absent from meters that predate it (0).
+  const graceSeconds = typeof body.graceSeconds === "number" && Number.isFinite(body.graceSeconds) && body.graceSeconds >= 0 ? body.graceSeconds : null;
+  const outcome = await settlePlayLease({ leaseId: id, consumedSeconds: body.consumedSeconds, end, endReason, measuredAt, graceSeconds });
   if (!outcome.ok) return refuse(404, outcome.reason);
   return NextResponse.json(outcome, { headers: NO_STORE });
 }

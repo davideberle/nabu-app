@@ -164,7 +164,12 @@ describe("native Mac game on the joined Family + Studio stack (DR01–DR13)", { 
     rmSync(dir, { recursive: true, force: true });
     if (process.env.NATIVE_GATE_OBSERVATIONS) writeFileSync(process.env.NATIVE_GATE_OBSERVATIONS, `${JSON.stringify(observations, null, 2)}\n`);
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Daily gameplay cap (November 22, 2026): each case replays the same fake Zurich day; the cap is its own ledger,
+    // so each paid-accounting case starts with a fresh day (wallets, purchases, allowances and leases untouched).
+    if (client) for (const table of ["family_daily_play", "family_daily_play_lease_days", "family_daily_play_approvals"]) await client.execute(`DELETE FROM ${table}`);
+    // A parent-approved extra hour on the fixture day: these paid-accounting cases predate the cap (covered elsewhere).
+    if (client) for (const child of ["santiago", "isabel"]) await client.execute({ sql: "INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES (?, '2026-10-25', 0, 3600, 'fixture')", args: [child] });
     outage = false;
     familyLatencyMs = 0;
     settleGate = null;

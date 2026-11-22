@@ -12,6 +12,7 @@
 
 import type { ChildId } from "./family-assistant-turn.ts";
 import type { PlayLease, PlayPhase } from "./family-play.ts";
+import type { DailyPlayView, PurchasePurpose } from "./family-daily-play.ts";
 
 export const GAMES_SESSION_PATH = "/api/family/games/session";
 export const PLAY_STATE_PATH = "/api/family/play/state";
@@ -42,6 +43,8 @@ export type PlayStateView = {
   activeLease: PlayLease | null;
   /** Purchased chess time and its price. */
   chess: ChessStateView;
+  /** Today's shared gameplay cap (November 22, 2026); absent on a server without it. */
+  daily?: DailyPlayView;
 };
 
 export type LibraryGame = {
@@ -101,7 +104,7 @@ export type LeaseGrant = {
   content?: { path: string; expiresAt: number } | null;
 };
 
-export type Failure = "no-session" | "network" | "unauthorized" | "unavailable" | "bad-response" | "insufficient" | "lease-held" | "no-allowance";
+export type Failure = "no-session" | "network" | "unauthorized" | "unavailable" | "bad-response" | "insufficient" | "lease-held" | "no-allowance" | "daily-cap";
 export type Outcome<T> = { ok: true; value: T } | { ok: false; failure: Failure; status?: number; detail?: unknown };
 
 export type GamesClientDeps = { fetchImpl?: typeof fetch; now?: () => number };
@@ -151,6 +154,8 @@ export function createGamesClient(deps: GamesClientDeps = {}) {
       if (res.status === 401) cached = null;
       const reason = typeof body === "object" && body !== null ? (body as { error?: unknown; reason?: unknown }).error ?? (body as { reason?: unknown }).reason : null;
       if (res.status === 409 && reason === "lease-held") return { ok: false, failure: "lease-held", status: 409, detail: body };
+      // Daily gameplay cap (November 22, 2026): checked before the generic 402/409 mapping — never a purchase prompt.
+      if (reason === "daily-cap") return { ok: false, failure: "daily-cap", status: res.status, detail: body };
       if (res.status === 402 || reason === "no-allowance") return { ok: false, failure: "no-allowance", status: res.status, detail: body };
       if (res.status === 409) return { ok: false, failure: "insufficient", status: 409, detail: body };
       return { ok: false, failure: failureFor(res.status), status: res.status, detail: body };
@@ -182,11 +187,12 @@ export function createGamesClient(deps: GamesClientDeps = {}) {
     },
     state: (child: ChildId, signal?: AbortSignal) => familyCall<PlayStateView>(child, PLAY_STATE_PATH, { signal }),
     /** One explicit block purchase: the Studio block (`paid`, default) or 15 minutes of chess (`chess`, its own route). */
-    purchase: (child: ChildId, idempotencyKey: string, signal?: AbortSignal, budgetKind: "paid" | "chess" = "paid") =>
+    purchase: (child: ChildId, idempotencyKey: string, signal?: AbortSignal, budgetKind: "paid" | "chess" = "paid", purpose?: PurchasePurpose) =>
       familyCall<{ purchase: unknown; replayed: boolean; remainingSeconds: number; balance: number }>(child, budgetKind === "chess" ? PLAY_CHESS_PURCHASES_PATH : PLAY_PURCHASES_PATH, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idempotencyKey }),
+        // `purpose: "edit"` only from the Studio editor (a Studio block for creating/editing); chess never sends one.
+        body: JSON.stringify(budgetKind === "paid" && purpose === "edit" ? { idempotencyKey, purpose } : { idempotencyKey }),
         signal,
       }),
     lease: (child: ChildId, input: { gameId?: string; mode: "play" | "edit"; takeover?: boolean; device?: string }, signal?: AbortSignal) =>
@@ -273,4 +279,37 @@ export function deviceLabel(): string {
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1)) return "tablet";
   if (/iPhone|Android/.test(ua)) return "phone";
   return "computer";
+}
+
+/**
+ * Daily gameplay cap (November 22, 2026): did the lease the meter just stopped at its budget stop at TODAY'S CAP (not
+ * at the end of bought time)? Family decides, from server numbers only. The meter's final report may still be in
+ * flight (chess ends at once, its report is sent asynchronously), so this reads Family's state up to `attempts` times:
+ *   - today's settled gameplay is at the limit → the cap;
+ *   - Family still holds this lease and records that the DAILY room set its budget (`limitedBy`) → the cap;
+ *   - Family no longer holds this lease (its report landed) and the day is not blocked → not the cap.
+ * Returns the day view when it is the cap, null otherwise (also when Family cannot be read: the ordinary end screen
+ * stays, and any purchase from it is still refused by the server before a debit).
+ */
+export async function dailyStopFor(
+  client: Pick<GamesClient, "state">,
+  child: ChildId,
+  leaseId: string,
+  opts: { attempts?: number; waitMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<DailyPlayView | null> {
+  const attempts = opts.attempts ?? 6;
+  const waitMs = opts.waitMs ?? 1000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let i = 0; i < attempts; i += 1) {
+    const s = await client.state(child);
+    if (s.ok) {
+      const daily = s.value.daily;
+      if (daily?.blocked) return daily;
+      const held = s.value.activeLease && s.value.activeLease.id === leaseId ? s.value.activeLease : null;
+      if (held && held.limitedBy === "daily-cap" && daily) return { ...daily, blocked: true };
+      if (!held) return null;
+    }
+    if (i < attempts - 1) await sleep(waitMs);
+  }
+  return null;
 }

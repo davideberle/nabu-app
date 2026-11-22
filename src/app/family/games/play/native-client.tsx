@@ -28,11 +28,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DailyPlayView } from "@/lib/family-daily-play";
+import { DailyPlayNotice } from "@/components/family/daily-play-notice";
 import { cn } from "@/components/ui/nabu";
 import { assistantProfileById } from "@/data/family-assistant";
 import type { ChildId } from "@/lib/family-assistant-turn";
 import { childShellDestinationHref } from "@/lib/family-child-shell";
-import { createGamesClient, deviceLabel, type LeaseGrant, type NativeStatus, type StudioAccess } from "@/lib/family-games-client";
+import { createGamesClient, dailyStopFor, deviceLabel, type LeaseGrant, type NativeStatus, type StudioAccess } from "@/lib/family-games-client";
 import { currentNativeSupport, isLaunchUrl } from "@/lib/family-native-games";
 import { createLearningClient } from "@/lib/family-learning-client";
 import { fireStudioStartAudio } from "@/lib/family-studio-audio";
@@ -55,6 +57,8 @@ type Phase =
   | { kind: "unsupported" }
   | { kind: "starting" }
   | { kind: "needs-time" }
+  /** Today's shared gameplay cap is reached (November 22, 2026): no lease, no purchase offer; a parent's approval reopens play. */
+  | { kind: "daily-cap"; daily: DailyPlayView | null }
   | { kind: "held"; deviceLabel: string | null }
   | { kind: "ready"; grant: LeaseGrant; studio: StudioAccess }
   | { kind: "ended"; reason: string | null; remaining: number | null }
@@ -104,6 +108,7 @@ export function NativeLaunchClient({ child, gameId, title }: { child: ChildId; g
       const grant = await client.lease(child, { gameId, mode: "play", takeover, device: deviceLabel() }, controller.signal);
       if (controller.signal.aborted) return;
       if (!grant.ok) {
+        if (grant.failure === "daily-cap") return setPhase({ kind: "daily-cap", daily: (grant.detail as { daily?: DailyPlayView } | undefined)?.daily ?? null });
         if (grant.failure === "no-allowance") return setPhase({ kind: "needs-time" });
         if (grant.failure === "lease-held") {
           const detail = grant.detail as { heldBy?: { deviceLabel: string | null } } | undefined;
@@ -180,7 +185,15 @@ export function NativeLaunchClient({ child, gameId, title }: { child: ChildId; g
       setStatus(s.value);
       setNow(Date.now());
       if (s.value.attached) attachedRef.current = true;
-      if (s.value.ended) setPhase({ kind: "ended", reason: s.value.endReason ?? null, remaining: s.value.remainingSeconds });
+      if (s.value.ended) {
+        setPhase({ kind: "ended", reason: s.value.endReason ?? null, remaining: s.value.remainingSeconds });
+        // The app stopped at its budget: Family says whether that was today's gameplay cap (server numbers only).
+        if (s.value.endReason === "exhausted") {
+          void dailyStopFor(client, child, leaseId).then((daily) => {
+            if (daily) setPhase((p) => (p.kind === "ended" && p.reason === "exhausted" ? { kind: "daily-cap", daily } : p));
+          });
+        }
+      }
     };
     void poll();
     const timer = setInterval(() => void poll(), STATUS_POLL_MS);
@@ -239,6 +252,15 @@ export function NativeLaunchClient({ child, gameId, title }: { child: ChildId; g
           <p className="text-sm text-secondary">Buy more Game Studio time on your Games page first — only if you choose to.</p>
           <Link href={gamesHref} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")}>Go to Games</Link>
         </section>
+      ) : phase.kind === "daily-cap" ? (
+        <section aria-label="Spielzeit heute vorbei" className={boxClass} data-daily-cap>
+          <h2 className="text-xl font-semibold">Für heute ist Schluss mit Spielen</h2>
+          <DailyPlayNotice daily={phase.daily ?? { day: "", capSeconds: 1800, approvedExtraSeconds: 0, limitSeconds: 1800, usedSeconds: 1800, remainingSeconds: 0, blocked: true, resetsAt: "" }} compact />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")} data-daily-retry>↻ Papa hat Ja gesagt</button>
+            <Link href={gamesHref} className={cn(pillClass, "bg-primary text-secondary hover:bg-secondary")}>Back to Games</Link>
+          </div>
+        </section>
       ) : phase.kind === "held" ? (
         <section aria-label="Game open elsewhere" className={boxClass}>
           <h2 className="text-xl font-semibold">You&rsquo;re already playing on {phase.deviceLabel ? `a ${phase.deviceLabel}` : "another screen"}</h2>
@@ -259,7 +281,7 @@ export function NativeLaunchClient({ child, gameId, title }: { child: ChildId; g
         </section>
       ) : phase.kind === "ended" ? (
         <section aria-label="Play ended" className={boxClass}>
-          <h2 className="text-xl font-semibold">{phase.reason === "exhausted" ? "Time's up!" : phase.reason === "replaced" ? "You continued in another game" : "This play session is over"}</h2>
+          <h2 className="text-xl font-semibold">{phase.reason === "day-ended" ? "Ein neuer Tag hat begonnen" : phase.reason === "exhausted" ? "Time's up!" : phase.reason === "replaced" ? "You continued in another game" : "This play session is over"}</h2>
           <p className="text-sm text-secondary">{phase.reason === "exhausted" ? "Your play time is used up. Your game was saved." : "Your remaining time is kept."}</p>
           <div className="flex flex-wrap gap-2">
             {phase.reason !== "exhausted" ? <button type="button" onClick={() => setAttempt((n) => n + 1)} className={cn(pillClass, "bg-secondary text-primary hover:bg-primary")}>Play again</button> : null}

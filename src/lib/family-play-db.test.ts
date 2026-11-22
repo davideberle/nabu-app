@@ -754,6 +754,9 @@ describe("chess — 1 coin buys 15 minutes (November 1, 2026)", () => {
 
   it("issuance failures are recoverable and exactly-once: a fault after the debit rolls everything back (no lost coin); a lost success reply retried with the same key replays; a failed lease issue keeps the bought time usable without a second charge", async () => {
     const client = await fresh({ santiagoCoins: 2 });
+    // Daily gameplay cap (Nov 22, 2026): this paid-accounting case plays a full 1800 s of chess in one day; an approved
+    // extra hour on its fixture day keeps the cap it predates from binding (the cap is covered by family-daily-play*).
+    await client.execute({ sql: "INSERT INTO family_daily_play (person_id, day, used_seconds, extra_seconds, updated_at) VALUES ('santiago', ?, 0, 3600, 'fixture')", args: [NOON.toISOString().slice(0, 10)] });
     // 1. The debit row is written, then the grant fails: one transaction, so nothing of it survives.
     let thrown: string | null = null;
     try {

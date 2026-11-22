@@ -28,6 +28,8 @@ export async function POST(request: Request) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const outcome = await purchasePlayBlock({ personId: authz.child, idempotencyKey: key, purchaseId: randomUUID(), redemptionId: randomUUID(), budgetKind: "chess" });
     if (outcome.ok) return NextResponse.json({ ...outcome, child: authz.child }, { status: outcome.replayed ? 200 : 201, headers: NO_STORE });
+    // Daily gameplay cap (November 22, 2026): chess is gameplay — refused before any debit while today's time is used up.
+    if (outcome.reason === "daily-cap") return NextResponse.json({ error: "daily-cap", ...outcome, child: authz.child }, { status: 409, headers: NO_STORE });
     if (outcome.reason === "insufficient-funds") return NextResponse.json({ error: "Not enough coins", ...outcome, child: authz.child }, { status: 409, headers: NO_STORE });
     // `conflict`: the identical key committed concurrently — the second pass replays it.
   }

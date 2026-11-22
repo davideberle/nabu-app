@@ -24,6 +24,7 @@ import { CHESS_PURCHASE_REWARD_ID, PLAY_PURCHASE_REWARD_ID, formatPlayClock, occ
 import { rewardDefinitions } from "@/data/family-routines";
 import type { ChessChildView } from "@/lib/family-chess-records";
 import { ChessGamesSection } from "./chess-games";
+import { DailyPlaySection, type DailyPlayParentView } from "./daily-play";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-500";
 const pill = cn("inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-primary px-4 py-2 text-sm font-semibold transition-colors", focusRing);
@@ -45,6 +46,8 @@ type Records = {
   chess: Record<ChildId, ChessStatusView>;
   /** Nov 22, 2026: chess games per child (null when they could not be read). */
   chessGames?: Record<ChildId, ChessChildView> | null;
+  /** Nov 22, 2026: today's daily game time and approvals per child (null when they could not be read). */
+  dailyPlay?: DailyPlayParentView | null;
 };
 
 const childName = (id: string) => familyMembers.find((m) => m.id === id)?.displayName ?? id;
@@ -187,6 +190,9 @@ export function FamilyParentClient({ milestones }: { milestones: Milestone[] }) 
           </ol>
         )}
       </section>
+
+      {/* 1b. Daily game time — the shared 30-minute gameplay cap and today's approvals (Nov 22, 2026) */}
+      <DailyPlaySection views={records ? (records.dailyPlay ?? null) : undefined} childName={childName} onChanged={reload} />
 
       {/* 2. Chess time — purchased chess allowance per child (server numbers) */}
       <section aria-label="Chess time" className={card}>
