@@ -1,6 +1,18 @@
 // Centralized ingredient display normalization — prefer metric when both
 // imperial and metric measurements are present. Pure function, safe for
-// client and server components.
+// client and server components. Weight ounces follow the one shared Kitchen
+// display policy in ./ingredient-weight (exact factor, whole grams, liquids
+// and fluid ounces left as written).
+
+import {
+  convertOunceAmount,
+  convertOunceTokensInItem,
+  formatOuncesAsGrams,
+  isAmbiguousLiquidItem,
+  parseQuantity,
+  printsMetric,
+  splitLeadingPrintedMetric,
+} from "./ingredient-weight.ts";
 
 const VULGAR: Record<string, number> = {
   "½": 0.5, "¼": 0.25, "¾": 0.75,
@@ -56,11 +68,9 @@ function parseWordNum(s: string): [number, string] | null {
   return val !== undefined && val > 0 ? [val, m[2]] : null;
 }
 
-/** Convert ounces to display grams string (rounded to nearest 5 above 50). */
+/** Convert weight ounces to the shared display grams string ("496 g"). */
 function ozToG(n: number): string {
-  const g = Math.round(n * 28);
-  const r = g > 50 ? Math.round(g / 5) * 5 : g;
-  return `${r} g`;
+  return formatOuncesAsGrams(n) ?? `${n} oz`;
 }
 
 /** Convert pounds to display grams/kg string. */
@@ -89,6 +99,14 @@ function parseNum(raw: string): number {
   return num;
 }
 
+/**
+ * Parse an ounce quantity: the shared exact parser first ("1 1/2", "3/4"),
+ * then the historical lenient parser. Pound paths keep parseNum unchanged.
+ */
+function parseOz(raw: string): number {
+  return parseQuantity(raw.trim().replace(/[\s-]+$/, "")) ?? parseNum(raw);
+}
+
 // Regex fragment matching imperial weight unit words
 const IMP_WT = "ounces?|oz\\.?|pounds?|lbs?\\.?";
 // Regex fragment matching imperial volume unit words
@@ -112,6 +130,10 @@ export function normalizeIngredient(
 ): { amount: string; item: string } {
   let a = normalizeAmountText((rawAmount ?? "").trim());
   let it = normalizeItemText((rawItem ?? "").trim());
+  // Pound policy is unchanged in this release. A line with a pound+ounce
+  // compound ("1 lb 2 oz/500g", "4lb 6oz") keeps the historical handling
+  // byte-for-byte: none of the ounce-policy refinements below apply to it.
+  const ozPolicy = !/(?:lbs?|pounds?)\.?\s*[\d½¼¾⅓⅔⅛]+\s*-?\s*(?:oz|ounces?)\b/i.test(`${rawAmount ?? ""} ${rawItem ?? ""}`);
 
   // A parser may strand a metric unit at the start of the item while keeping
   // the number in amount: "200" / "g flour". Move it only when a real
@@ -190,10 +212,14 @@ export function normalizeIngredient(
     const oneMatch = a.match(oneUnitRe);
     if (oneMatch) {
       const count = WORD_NUMS[oneMatch[1].toLowerCase()] ?? parseInt(oneMatch[1]);
-      const weightNum = parseNum(oneMatch[2]);
       const unitWord = oneMatch[3].toLowerCase();
+      const weightNum = /^(?:pound|lb)/i.test(unitWord) ? parseNum(oneMatch[2]) : parseOz(oneMatch[2]);
       const trailing = oneMatch[4].trim();
-      if (weightNum > 0) {
+      // Ounces only: a liquid, or a line that prints its own metric value,
+      // is left to the shared policy below.
+      const liquidOunces = !/^(?:pound|lb)/i.test(unitWord) &&
+        ozPolicy && (isAmbiguousLiquidItem(`${trailing} ${it}`.trim()) || printsMetric(`${rawAmount} ${rawItem}`));
+      if (weightNum > 0 && !liquidOunces) {
         const isLb = /^(?:pound|lb)/i.test(unitWord);
         const metricStr = isLb ? lbToMetric(weightNum) : ozToG(weightNum);
         const prefix = count > 1 ? `${count} × ` : "";
@@ -213,7 +239,7 @@ export function normalizeIngredient(
     const leadSpelled = it.match(
       /^(\w+)\s+(pounds?|ounces?)\s+(?:of\s+)?(.+)/i,
     );
-    if (leadSpelled) {
+    if (leadSpelled && !(ozPolicy && /^ounce/i.test(leadSpelled[2]) && isAmbiguousLiquidItem(leadSpelled[3]))) {
       const parsed = WORD_NUMS[leadSpelled[1].toLowerCase()];
       if (parsed && parsed > 0) {
         const unitW = leadSpelled[2].toLowerCase();
@@ -227,7 +253,7 @@ export function normalizeIngredient(
       const trailSpelled = it.match(
         /^(.+?),?\s+(one|two|three|four|five|six|seven|eight|nine|ten)\s+(pounds?|ounces?)\s*$/i,
       );
-      if (trailSpelled) {
+      if (trailSpelled && !(ozPolicy && /^ounce/i.test(trailSpelled[3]) && isAmbiguousLiquidItem(trailSpelled[1]))) {
         const parsed = WORD_NUMS[trailSpelled[2].toLowerCase()];
         if (parsed && parsed > 0) {
           const unitW = trailSpelled[3].toLowerCase();
@@ -244,10 +270,12 @@ export function normalizeIngredient(
       );
       if (oneItemRe) {
         const count = WORD_NUMS[oneItemRe[1].toLowerCase()] ?? parseInt(oneItemRe[1]);
-        const weightNum = parseNum(oneItemRe[2]);
         const unitWord = oneItemRe[3].toLowerCase();
+        const weightNum = /^(?:pound|lb)/i.test(unitWord) ? parseNum(oneItemRe[2]) : parseOz(oneItemRe[2]);
         const rest = oneItemRe[4].trim();
-        if (weightNum > 0) {
+        const liquidOunces = !/^(?:pound|lb)/i.test(unitWord) &&
+          ozPolicy && (isAmbiguousLiquidItem(rest) || printsMetric(rawItem));
+        if (weightNum > 0 && !liquidOunces) {
           const isLb = /^(?:pound|lb)/i.test(unitWord);
           const metricStr = isLb ? lbToMetric(weightNum) : ozToG(weightNum);
           const prefix = count > 1 ? `${count} × ` : "";
@@ -275,7 +303,9 @@ export function normalizeIngredient(
       const unitW = itemLeadImp[2].toLowerCase();
       const container = itemLeadImp[3] || "";
       const rest = itemLeadImp[4].trim();
-      if (sizeNum > 0 && !/\bfl\.?\s/i.test(unitW)) {
+      const liquidOunces = !/^(?:pound|lb)/i.test(unitW) &&
+        ozPolicy && (isAmbiguousLiquidItem(rest) || printsMetric(rawItem));
+      if (sizeNum > 0 && !/\bfl\.?\s/i.test(unitW) && !liquidOunces) {
         const isLb = /^(?:pound|lb)/i.test(unitW);
         const metricStr = isLb ? lbToMetric(sizeNum) : ozToG(sizeNum);
         const countPre = a && /\d/.test(a) ? `${a.trim()} ` : "";
@@ -333,16 +363,35 @@ export function normalizeIngredient(
     }
   }
 
-  // ── 3a2. Amount range with imperial: "4 to 5 oz" or "2–3 pounds" → convert to metric range.
+  // ── 3a1. Amount in weight ounces (single, range, "2 × 14 oz", qualifier,
+  //    trailing descriptor) → the shared Kitchen display policy. Liquids and
+  //    fluid ounces are left as written; a gram amount is never touched.
+  //    A single "N (M oz.)" container size is left to 8b, which moves the
+  //    size into the item ("425 g can tomatoes") as before.
+  //    A split pair ("5¼ ounces" + "/149 grams pitted dates") keeps the
+  //    printed metric half.
+  if (ozPolicy && /(?:ounces?|oz)\.?$/i.test(a) && !/\bfl\.?\s/i.test(a)) {
+    const lead = splitLeadingPrintedMetric(it);
+    if (lead && lead.rest) {
+      a = lead.metric;
+      it = lead.rest;
+    }
+  }
+  if (ozPolicy && !/^\d+\s*\(\s*[\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,]*\s*(?:oz\.?|ounces?)\s*\)$/i.test(a)) {
+    const grams = convertOunceAmount({ amount: a, item: it });
+    if (grams !== null) a = grams;
+  }
+
+  // ── 3a2. Amount range in pounds: "2–3 pounds" → convert to metric range.
+  //    (Ounce ranges are handled by 3a1.)
   {
     const rangeOz = a.match(
-      /^([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(?:to|–|—|-)\s*([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(ounces?|oz\.?|pounds?|lbs?\.?)$/i,
+      /^([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(?:to|–|—|-)\s*([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(pounds?|lbs?\.?)$/i,
     );
-    if (rangeOz && !/\bfl\.?\s/i.test(a)) {
+    if (rangeOz) {
       const lo = parseNum(rangeOz[1]);
       const hi = parseNum(rangeOz[2]);
-      const unit = rangeOz[3].toLowerCase();
-      const factor = /^(?:pound|lb)/i.test(unit) ? 454 : 28;
+      const factor = 454;
       if (lo > 0 && hi > 0) {
         const gLo = Math.round(lo * factor);
         const gHi = Math.round(hi * factor);
@@ -373,22 +422,7 @@ export function normalizeIngredient(
     }
   }
 
-  // ── 3b. Standalone ounces/oz (no metric alternative) → approximate grams.
-  //     Handles "4 ounces", "8 oz", "½ ounce", "10½ oz." etc.
-  //     1 oz ≈ 28 g. Skips fl oz (fluid ounces).
-  if (
-    /\b(?:ounces?|oz\.?)\s*$/i.test(a) &&
-    !/\bfl\.?\s/i.test(a) &&
-    !/\b(?:g|kg|ml|l|L)\b/.test(a)
-  ) {
-    const ozMatch = a.match(
-      /^([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(?:ounces?|oz\.?)$/i,
-    );
-    if (ozMatch) {
-      const num = parseNum(ozMatch[1]);
-      if (num > 0) a = ozToG(num);
-    }
-  }
+  // ── 3b. Standalone ounces are handled by 3a1 (shared policy).
 
   // ── 3c. Standalone pounds/lb (no metric alternative) → approximate grams/kg.
   //     Handles "2 pounds", "1½ lb" etc.
@@ -418,7 +452,13 @@ export function normalizeIngredient(
         "i",
       ),
     );
-    if (parenImpMetric) {
+    // Ounces only: a note with words before the weight ("(or 5½ oz / 160 g
+    // feta …)", "(about 14 oz/400g after trimming)") belongs to that note, not
+    // to the amount — leave it to 8e so the count and wording stay.
+    const ounceNote = ozPolicy && !!parenImpMetric && /[a-z]/i.test(parenImpMetric[1]) &&
+      !/\b(?:lbs?|pounds?)\b|\d\s*lbs?\b/i.test(parenImpMetric[1]) &&
+      /^(?:ounces?|oz)/i.test(parenImpMetric[0].slice(1 + parenImpMetric[1].length).trim());
+    if (parenImpMetric && !ounceNote) {
       const metricVal = parenImpMetric[2].trim();
       const suffix = parenImpMetric[3].replace(/\bin total\b/i, "").trim();
       // Replace the parenthetical with just the metric value if useful
@@ -464,7 +504,11 @@ export function normalizeIngredient(
         "i",
       ),
     );
-    if (inlineImpMetric && (!a || /^[\d½¼¾⅓⅔⅛\s.,-]*$/.test(a))) {
+    // An ounce pair later in the line ("4 large eggs (or 5½ oz / 160 g feta)")
+    // belongs to that later ingredient, not to the amount: leave it to 8e.
+    const ounceLater = ozPolicy && !!inlineImpMetric && !!a && !!inlineImpMetric[1].trim() &&
+      !/\b(?:lbs?|pounds?)\b/i.test(inlineImpMetric[0].slice(inlineImpMetric[1].length).split(/[/–—]/)[0]);
+    if (inlineImpMetric && !ounceLater && (!a || /^[\d½¼¾⅓⅔⅛\s.,-]*$/.test(a))) {
       const prefix = inlineImpMetric[1].trim();
       const metricVal = inlineImpMetric[2].trim();
       const rest = inlineImpMetric[3].replace(/^[,\s]+/, "").trim();
@@ -485,16 +529,19 @@ export function normalizeIngredient(
   //    and "One 13½-ounce can coconut milk"
   {
     const CONTAINERS = "cans?|tins?|jars?|bottles?|bags?|cartons?|containers?|boxes?|packs?";
+    // A can of a pourable liquid ("13½-ounce can coconut milk") is often
+    // labeled in fluid ounces: ambiguous, so it stays as written.
+    const liquidItem = ozPolicy && (isAmbiguousLiquidItem(it) || printsMetric(rawItem));
     // At start of item: "15-ounce can ..." or "15 ounce can ..." or "15 oz. can ..."
-    it = it.replace(
+    if (!liquidItem) it = it.replace(
       new RegExp(`(^|\\b(?:one|two|three|1|2|3|4)\\s+)(\\d+\\.?\\d*[½¼¾⅓⅔]?)[\\s-]+(ounces?|oz)\\.?\\s+(${CONTAINERS})\\b`, "gi"),
       (_m, pre, num, _unit, container) => {
-        const n = parseNum(num);
+        const n = parseOz(num);
         return n > 0 ? `${pre}${ozToG(n)} ${container}` : _m;
       },
     );
     // Parenthesized: "(10.5 oz.) can"
-    it = it.replace(
+    if (!liquidItem) it = it.replace(
       new RegExp(`\\((\\d+\\.?\\d*)\\s*(?:oz\\.?|ounces?)\\)\\s+(${CONTAINERS})\\b`, "gi"),
       (_m, num, container) => {
         const n = parseFloat(num);
@@ -506,12 +553,11 @@ export function normalizeIngredient(
   // ── 6a2. Parenthesized can size: "(28-ounce) can" or "(13.5-oz) can"
   {
     const CONTAINERS = "cans?|tins?|jars?|bottles?|bags?|cartons?|containers?|boxes?|packs?";
-    it = it.replace(
+    if (!(ozPolicy && (isAmbiguousLiquidItem(it) || printsMetric(rawItem)))) it = it.replace(
       new RegExp(`\\((\\d+\\.?\\d*)[- ](?:ounces?|oz\\.?)\\)\\s*(${CONTAINERS})\\b`, "gi"),
       (_m, num, container) => {
         const n = parseFloat(num);
-        const g = n > 0 ? (Math.round(n * 28) > 50 ? Math.round(Math.round(n * 28) / 5) * 5 : Math.round(n * 28)) : 0;
-        return g > 0 ? `(${g} g) ${container}` : _m;
+        return n > 0 ? `(${ozToG(n)}) ${container}` : _m;
       },
     );
   }
@@ -541,13 +587,14 @@ export function normalizeIngredient(
       return `(${Math.round(g / 5) * 5} g)`;
     },
   );
-  it = it.replace(
+  // A printed metric value already on the line ("400g (14oz) tins") keeps
+  // the ounces as written instead of a duplicate "400g (397 g)".
+  if (!(ozPolicy && (isAmbiguousLiquidItem(it) || printsMetric(rawItem)))) it = it.replace(
     /\(\s*(?:about\s+)?([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(?:oz\.?|ounces?)\s*\)/gi,
     (_m, num) => {
-      const n = parseNum(num);
+      const n = parseOz(num);
       if (n <= 0) return _m;
-      const g = Math.round(n * 28);
-      return `(${g > 50 ? Math.round(g / 5) * 5 : g} g)`;
+      return `(${ozToG(n)})`;
     },
   );
 
@@ -579,7 +626,10 @@ export function normalizeIngredient(
   );
 
   // ── 7. Strip parenthesized imperial dimensions from items: "(4 cm)" is fine, "(1½ in)" is not.
-  it = it.replace(/\s*\([^)]*\b(?:inch|inches|in)\b[^)]*\)/gi, "");
+  //    An ounce note that only says "in total" / "in the pod" is a weight,
+  //    not a dimension: keep it for 8e ("(12 oz in total)" → "(340 g in total)").
+  it = it.replace(/\s*\([^)]*\b(?:inch|inches|in)\b[^)]*\)/gi, (m) =>
+    ozPolicy && /[\d½¼¾⅓⅔⅛]\s*-?\s*(?:ounces?|oz)\b/i.test(m) && !/\b(?:inch|inches)\b|\d\s*-?in\b/i.test(m) ? m : "");
 
   // ── 7b. Strip remaining imperial dimension text: "¾-inch/2-cm" → "2 cm"
   it = it.replace(
@@ -609,30 +659,20 @@ export function normalizeIngredient(
       }
     }
   }
-  // Same for oz: "4 oz (1 small)" etc.
-  {
-    const ozDescriptor = a.match(
-      /^([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(oz\.?|ounces?)\s*(\(.*\))$/i,
-    );
-    if (ozDescriptor && !/\bfl\.?\s/i.test(a) && !/\b(?:g|kg|ml|l|L|dl)\b/.test(ozDescriptor[3])) {
-      const num = parseNum(ozDescriptor[1]);
-      if (num > 0) {
-        a = `${ozToG(num)} ${ozDescriptor[3]}`;
-      }
-    }
-  }
+  // Ounces with a descriptor ("4 oz (1 small)") are handled by 3a1.
 
   // ── 8b. Amount: "N (M oz.)" or "N (M lb)" — count + parenthesized imperial size for containers.
-  //    e.g. "1 (14.5 oz.)" + "can tomatoes" → "1" amount with item "405 g can tomatoes"
+  //    e.g. "1 (14.5 oz.)" + "can tomatoes" → "1" amount with item "411 g can tomatoes"
   //    or  "1 (8 oz.)" + "pkg. manicotti" → "225 g pkg. manicotti"
   {
     const countParenImp = a.match(
       /^(\d+)\s*\(\s*([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(oz\.?|ounces?|lbs?\.?|pounds?)\s*\)$/i,
     );
-    if (countParenImp && !/\bfl\.?\s/i.test(a)) {
+    const liquidOunces = ozPolicy && countParenImp && /^(?:oz|ounce)/i.test(countParenImp[3]) && isAmbiguousLiquidItem(it);
+    if (countParenImp && !/\bfl\.?\s/i.test(a) && !liquidOunces) {
       const count = parseInt(countParenImp[1]);
-      const sizeNum = parseNum(countParenImp[2]);
       const unitW = countParenImp[3].toLowerCase();
+      const sizeNum = /^(?:pound|lb)/i.test(unitW) ? parseNum(countParenImp[2]) : parseOz(countParenImp[2]);
       if (sizeNum > 0) {
         const isLb = /^(?:pound|lb)/i.test(unitW);
         const metricStr = isLb ? lbToMetric(sizeNum) : ozToG(sizeNum);
@@ -648,9 +688,10 @@ export function normalizeIngredient(
     const itemLeadFrac = it.match(
       /^([\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛/.,-]*)\s*(lbs?\.?|pounds?|oz\.?|ounces?)\s+(.*)/i,
     );
-    if (itemLeadFrac && !/\bfl\.?\s/i.test(it)) {
-      const sizeNum = parseNum(itemLeadFrac[1]);
+    const liquidOunces = ozPolicy && itemLeadFrac && /^(?:oz|ounce)/i.test(itemLeadFrac[2]) && isAmbiguousLiquidItem(itemLeadFrac[3]);
+    if (itemLeadFrac && !/\bfl\.?\s/i.test(it) && !liquidOunces) {
       const unitW = itemLeadFrac[2].toLowerCase();
+      const sizeNum = /^(?:pound|lb)/i.test(unitW) ? parseNum(itemLeadFrac[1]) : parseOz(itemLeadFrac[1]);
       const rest = itemLeadFrac[3].trim();
       if (sizeNum > 0) {
         const isLb = /^(?:pound|lb)/i.test(unitW);
@@ -666,7 +707,8 @@ export function normalizeIngredient(
     const qualImp = it.match(
       /^(?:generous|about|roughly|approximately|scant)\s+(\d+\.?\d*)\s*(ounces?|oz\.?|pounds?|lbs?\.?)\s+(.*)/i,
     );
-    if (qualImp && !/\bfl\.?\s/i.test(it)) {
+    const liquidOunces = ozPolicy && qualImp && /^(?:oz|ounce)/i.test(qualImp[2]) && isAmbiguousLiquidItem(qualImp[3]);
+    if (qualImp && !/\bfl\.?\s/i.test(it) && !liquidOunces) {
       const n = parseFloat(qualImp[1]);
       const unitW = qualImp[2].toLowerCase();
       if (n > 0) {
@@ -676,6 +718,14 @@ export function normalizeIngredient(
       }
     }
   }
+
+  // ── 8e. Any remaining explicit weight-ounce token in the item (", 8 ounce,",
+  //    "(15 ounces each)", "about 12 oz", "14 ounces/400 g") → the same shared
+  //    token parser Live Cooking uses, so both surfaces show the same grams.
+  if (ozPolicy) it = convertOunceTokensInItem(it, undefined, rawItem);
+  //    The amount column gets the same token pass ("1 (1.3-ounce / 37-gram)"
+  //    → "1 (37-gram)", "One 8-ounce bunch" when not moved above).
+  if (ozPolicy) a = convertOunceTokensInItem(a, `${a} ${it}`, rawAmount);
 
   // ── 9. Abbreviate verbose metric unit words in the amount.
   a = a

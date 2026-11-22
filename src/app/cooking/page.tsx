@@ -33,6 +33,7 @@ import {
   extractTableSides,
   formatRecipeTotalTime,
 } from "@/lib/cooking-guidance";
+import { formatIngredientItem, formatIngredientRow } from "@/lib/ingredient-weight";
 import { formatServings, getRecipe } from "@/lib/recipes";
 import type { Recipe, RecipeMethodSection } from "@/lib/recipes";
 
@@ -796,19 +797,22 @@ function IngredientList({ ingredients }: { ingredients: WorkingIngredient[] }) {
 }
 
 function IngredientRow({ ing }: { ing: WorkingIngredient }) {
+  // Display-only: the shared Kitchen formatter shows weight ounces in grams;
+  // the stored session row (including the verbatim anchor base) is unchanged.
+  const display = formatIngredientRow(ing);
   return (
     <li className="flex justify-between gap-4 text-sm text-secondary">
       <span>
-        {ing.item}
+        {display.item}
         {ing.replacedItem && (
           <span className="text-xs text-quaternary">
             {" "}
-            — instead of {replacedItemLabel(ing.replacedItem)}
+            — instead of {replacedItemLabel(formatIngredientItem({ item: ing.replacedItem }))}
           </span>
         )}
       </span>
       <span className="shrink-0 text-right tabular-nums text-quaternary">
-        {formatIngredientAmount(ing)}
+        {display.quantity}
       </span>
     </li>
   );
@@ -835,15 +839,6 @@ function MethodSteps({ steps }: { steps: (WorkingStep | string)[] }) {
       ))}
     </ol>
   );
-}
-
-function formatIngredientAmount(ing: SessionIngredient): string {
-  const amount = ing.amount?.trim() ?? "";
-  const unit = ing.unit?.trim() ?? "";
-  if (!amount) return unit;
-  if (!unit) return amount;
-  if (amount.toLowerCase().endsWith(unit.toLowerCase())) return amount;
-  return `${amount} ${unit}`;
 }
 
 function toSessionIngredients(ingredients: Recipe["ingredients"]): SessionIngredient[] {
