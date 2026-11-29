@@ -46,9 +46,61 @@ const secondary = { background: "#f1e6d6", color: "#4a3420" } as const;
 const pictureButton = "grid min-h-36 w-40 place-items-center gap-1 rounded-3xl border-4 bg-white p-2 text-lg font-semibold disabled:opacity-50";
 
 /** Nov 21 (Isabel Visit 6): painted 800 × 600 scenes on story beats are shown large, not as an 80 px object. */
-const SCENE_PICTURES = new Set(["eggs-five", "chicks-hatch", "chicks-day4"]);
+const SCENE_PICTURES = new Set(["eggs-five", "chicks-hatch", "chicks-day4", "photo-eggtooth", "photo-pinfeathers", "photo-robin-nest", "photo-nestlings"]);
+// Nov 29 (Isabel Visit 8): real photos carry their author and licence as a small TEXT line (never spoken).
+const PHOTO_CREDITS: Record<string, string> = {
+  "photo-eggtooth": "Foto: Uberprutser, CC BY-SA 3.0",
+  "photo-pinfeathers": "Foto: John Liu, CC BY 2.0",
+  "photo-robin-nest": "Foto: Tom Oates, CC BY-SA 3.0",
+  "photo-nestlings": "Foto: Van Der Meulen Christofle, CC BY 4.0",
+};
+function PhotoCredit({ id }: { id: string }) {
+  const credit = PHOTO_CREDITS[id];
+  if (!credit) return null;
+  return (
+    <p className="mt-1 text-xs" style={{ color: "#8a7a66" }} data-testid="photo-credit">
+      {credit}
+    </p>
+  );
+}
 
 export type WorkshopSceneProps = { child: ChildId; mission: MissionView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; /** Isabel Visit 2: the page's narration player (required for a narrated mission). */ narrator?: NarrationPlayer | null };
+
+/** Nov 29 (Isabel Visit 8): the chick's condition, always visible while a mission has care
+ * decisions. Three values 0–3 (Bauch, Wärme, Schutz); the small picture follows the lowest one.
+ * Shown, never spoken: Ida does not rate a choice, the child reads the state herself. */
+const CONDITION_PARTS = [
+  { key: "bauch", label: "Bauch", icon: "🐛" },
+  { key: "waerme", label: "Wärme", icon: "☀️" },
+  { key: "schutz", label: "Schutz", icon: "🛡️" },
+] as const;
+
+function ConditionRow({ condition, name }: { condition: NonNullable<MissionActiveView["condition"]>; name: string | null }) {
+  const mood = condition.lowest <= 1 ? "weak" : condition.lowest >= 3 ? "lively" : "fine";
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl px-3 py-2" style={{ background: "#f6efe2" }} data-testid="chick-condition" data-mood={mood} data-bauch={condition.bauch} data-waerme={condition.waerme} data-schutz={condition.schutz}>
+      <span className="flex items-center gap-2 text-base font-semibold" style={{ color: ACTION }}>
+        <WorkshopPictureView id={mood === "weak" ? "chick-weak" : "chick-day9"} className="h-12 w-12" />
+        {name ?? "Küken"}
+      </span>
+      {CONDITION_PARTS.map((part) => {
+        const value = condition[part.key];
+        return (
+          <span key={part.key} className="flex items-center gap-1.5 text-sm" data-testid={`chick-condition-${part.key}`}>
+            <span aria-hidden>{part.icon}</span>
+            <span>{part.label}</span>
+            <span aria-hidden className="flex gap-1">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="h-3 w-3 rounded-full" style={{ background: i < value ? (value <= 1 ? "#d9822b" : "#6f8f5a") : "#dcd3c2" }} />
+              ))}
+            </span>
+            <span className="sr-only">{value} von 3</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 /** Speaks one German line (child voice route, else the browser's German voice); resolves with the device-reported outcome. */
 function useSay(child: ChildId, speech: ChildSpeechPlayer) {
@@ -430,7 +482,7 @@ function CraftTask({ child, speech, active, busy, act, onDone }: { child: ChildI
 function NarratedWorkshopScene({ child, mission, busy, act, telemetry, narrator }: WorkshopSceneProps & { narrator: NarrationPlayer }) {
   const active = mission.active;
   const beat = mission.beat ?? { index: 1, count: mission.steps.length, next: null };
-  const who = mission.characters[0]?.name ?? "";
+  const who = (mission.characters.find(c => c.id === active?.character) ?? mission.characters[0])?.name ?? "";
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const opened = useRef(false);
   const [seenParts, setSeenParts] = useState<string[]>([]);
@@ -486,7 +538,7 @@ function NarratedWorkshopScene({ child, mission, busy, act, telemetry, narrator 
   return (
     <div className="grid gap-4 pb-16" style={{ color: INK }} data-testid="workshop-scene" data-narrated="true" data-step={active?.id ?? ""} data-kind={active?.kind ?? ""} data-status={active?.status ?? ""} data-narration={narration.status} data-narration-key={script?.key ?? ""} data-locked={locked ? "feedback" : undefined}>
       <figure className="flex flex-wrap items-center gap-4 rounded-3xl p-4" style={{ background: "#eef5e4" }} data-testid="workshop-bubble">
-        <GardenerPortrait name={who} className="h-20 w-20 shrink-0" />
+        {active?.character === "waldfee" ? <WorkshopPictureView id="waldfee" title={who} className="h-20 w-20 shrink-0" /> : <GardenerPortrait name={who} className="h-20 w-20 shrink-0" />}
         {mission.companion ? <SceneCompanion companion={mission.companion} /> : null}
         <div className="grid min-w-0 flex-1 gap-1" role="group" aria-label={`${who} sagt`}>
           <p className="text-sm font-bold uppercase tracking-wide" style={{ color: "#3d5a2a" }} data-testid="workshop-speaker">{who}</p>
@@ -505,6 +557,8 @@ function NarratedWorkshopScene({ child, mission, busy, act, telemetry, narrator 
             <span key={i} aria-hidden className={i + 1 === beat.index ? "h-3 w-7 rounded-full" : "h-3 w-3 rounded-full"} style={{ background: i + 1 < beat.index ? "#6f8f5a" : i + 1 === beat.index ? "#e0a020" : "#dcd3c2" }} />
           ))}
         </h2>
+        {active?.idaFallback && active.status === "active" ? <p className="mb-3 text-sm" data-testid="ida-recorded-pause">Überlegt zusammen. Wenn ihr bereit seid, tippt auf «Weiter» für Idas Erklärung. Das Mikrofon bleibt aus.</p> : null}
+        {active?.condition ? <ConditionRow condition={active.condition} name={active.conditionName ?? null} /> : null}
         {active ? (
           <NarratedTask child={child} mission={mission} active={active} busy={busy} act={act} narrator={narrator} telemetry={telemetry} onNext={() => void next()} onSeen={setSeenParts} speaking={narration.speaking} locked={locked} />
         ) : (
@@ -530,12 +584,16 @@ function NarratedTask({ child, mission, active, busy, act, narrator, telemetry, 
           // Nov 22 (Isabel Visit 7): the story scene carries her chick's name as a TEXT tag (never spoken).
           <div className="relative justify-self-start" data-testid="story-scene-named">
             <WorkshopPictureView id={active.picture.id} className={SCENE_PICTURES.has(active.picture.id) ? "h-56 w-72" : "h-40 w-40"} />
+            <PhotoCredit id={active.picture.id} />
             <span className="absolute right-0 top-1 rounded-full border-2 px-3 py-1 text-xl font-bold shadow-sm" style={{ background: "#fffaf0", borderColor: "#c9a26b", color: "#5a3a1a" }} data-testid="story-name-tag">
               🐣 {active.storyName}
             </span>
           </div>
         ) : active.picture ? (
-          <WorkshopPictureView id={active.picture.id} className={SCENE_PICTURES.has(active.picture.id) ? "h-56 w-72" : mission.screen === "focused" ? "h-28 w-28" : "h-40 w-40"} />
+          <div className="justify-self-start">
+            <WorkshopPictureView id={active.picture.id} className={SCENE_PICTURES.has(active.picture.id) ? "h-56 w-72" : mission.screen === "focused" ? "h-28 w-28" : "h-40 w-40"} />
+            <PhotoCredit id={active.picture.id} />
+          </div>
         ) : null}
         <div className="grid gap-4">
         {active.ending ? (
@@ -560,7 +618,7 @@ function NarratedTask({ child, mission, active, busy, act, narrator, telemetry, 
     // Nov 22: a disabled fieldset locks every button and input of the task (answers, «Nächste Frage», «Weiter») while a feedback line
     // plays; dimmed so she sees it is not her turn yet.
     <fieldset disabled={locked} className={cn("m-0 grid min-w-0 gap-5 border-0 p-0 transition-opacity motion-reduce:transition-none", locked && "opacity-60")} data-testid="workshop-answers" data-locked={locked ? "feedback" : "open"}>
-      {active.kind === "decide" && active.decide ? (active.decide.name ? <NameDecide active={active} busy={busy} act={act} /> : <NarratedDecide active={active} busy={busy} act={act} />) : null}
+      {active.kind === "decide" && active.decide ? (active.decide.name ? <NameDecide active={active} busy={busy} act={act} /> : active.decide.consequence ? <ConsequenceDecide active={active} busy={busy} act={act} /> : <NarratedDecide active={active} busy={busy} act={act} />) : null}
       {active.kind === "solve" && active.solve ? <SolveTask active={active} busy={busy} act={act} telemetry={telemetry} quiet onSeen={seen} /> : null}
       {active.kind === "read" ? <NarratedReadTask active={active} busy={busy} act={act} /> : null}
       {active.kind === "listen" ? <NarratedListen active={active} busy={busy} act={act} narrator={narrator} telemetry={telemetry} who={mission.characters[0]?.name ?? ""} slot={missionSlot(mission)} /> : null}
@@ -602,6 +660,43 @@ function NarratedDecide({ active, busy, act }: { active: MissionActiveView; busy
 /** Nov 21 (Isabel Visit 6): she taps one chick (it becomes hers), then writes its name herself — letters only, at most 12. The
  *  name is her own writing (a sample, never scored), shown as text and never spoken. */
 const cleanNameInput = cleanStoryNameInput;
+/**
+ * Nov 28 (Isabel Visit 8): a decision with a consequence. Both pictures are allowed and nothing is
+ * scored: the choice changes the chick's condition. One tap decides; afterwards the scene shows what
+ * happened (the option's afterPicture), and the step's done lines tell it.
+ */
+function ConsequenceDecide({ active, busy, act }: { active: MissionActiveView; busy: boolean; act: Act }) {
+  const d = active.decide!;
+  const open = d.chosen === null;
+  return (
+    <div className="grid gap-3" data-testid="workshop-decide" data-consequence="true" data-chosen={d.chosen ?? ""}>
+      <div className="flex flex-wrap gap-3" role="group" aria-label={d.prompt}>
+        {d.options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            className={cn(pictureButton, !open && d.chosen !== o.id && "opacity-40")}
+            style={{ borderColor: d.chosen === o.id ? "#3f7a3a" : "#d9c6aa" }}
+            aria-pressed={d.chosen === o.id}
+            disabled={busy || active.status !== "active" || !open}
+            onClick={() => void act({ a: "decide", step: active.id, option: o.id })}
+            data-testid={`make-${o.id}`}
+            data-fold="input"
+          >
+            {o.picture ? <WorkshopPictureView id={o.picture} /> : null}
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {d.afterPicture ? (
+        <div className="grid justify-items-start" data-testid="consequence-after" data-picture={d.afterPicture}>
+          <WorkshopPictureView id={d.afterPicture} className="h-44 w-44" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function NameDecide({ active, busy, act }: { active: MissionActiveView; busy: boolean; act: Act }) {
   const d = active.decide!;
   const n = d.name!;

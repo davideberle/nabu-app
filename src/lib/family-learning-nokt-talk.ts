@@ -312,7 +312,7 @@ function openStepContext(def: MissionDef, run: MissionRun, step: MissionStep, co
   if (step.kind === "decide" && step.decide) {
     if (step.decide.noktAfterWrong) base.askWhy = "Er hat zweimal einen Platz gewählt, der eine Regel nicht erfüllt. Frag ihn neugierig, warum er den letzten gewählt hat. Sag nicht, welcher Platz passt.";
     base.task = step.decide.prompt;
-    base.rule = step.decide.rule;
+    base.rule = step.decide.rule ?? "";
     base.options = step.decide.options.map((o) => o.label);
     const picked = r?.attempts.filter((a) => a.choice).map((a) => a.raw) ?? [];
     if (picked.length) base.hisPicks = picked;

@@ -10,6 +10,7 @@
 
 import type { MissionCounters, WorkshopPicture } from "@/lib/family-learning-mission-spec";
 import type { StaticImageData } from "next/image";
+import type { ReactNode } from "react";
 import { cn } from "@/components/ui/nabu";
 import cozyRobin from "@/assets/family-learning/cozy/robin.webp";
 import cozyNest from "@/assets/family-learning/cozy/obj-nest.webp";
@@ -118,6 +119,45 @@ import cozyBirdsBlueWorms from "@/assets/family-learning/cozy/birds-blue-worms.w
 import cozyBirdsYellowSeeds from "@/assets/family-learning/cozy/birds-yellow-seeds.webp";
 import cozyBirdsYellowBerries from "@/assets/family-learning/cozy/birds-yellow-berries.webp";
 import cozyBirdsYellowWorms from "@/assets/family-learning/cozy/birds-yellow-worms.webp";
+import isaState0 from "@/assets/family-learning/cozy/chick-day9.webp";
+import isaState1 from "@/assets/family-learning/cozy/chick-hungry.webp";
+import isaState2 from "@/assets/family-learning/cozy/chick-weak.webp";
+import isaState3 from "@/assets/family-learning/cozy/chick-still.webp";
+import artV8CatMimi from "@/assets/family-learning/cozy/cat-mimi.webp";
+import artV8CatMimiWatching from "@/assets/family-learning/cozy/cat-mimi-watching.webp";
+import artV8CatProwling from "@/assets/family-learning/cozy/cat-prowling.webp";
+import artV8CatWindow from "@/assets/family-learning/cozy/cat-window.webp";
+import artV8NestAlone from "@/assets/family-learning/cozy/nest-alone.webp";
+import artV8NestFiveChicks from "@/assets/family-learning/cozy/nest-five-chicks.webp";
+import artV8MamaOnNest from "@/assets/family-learning/cozy/mama-on-nest.webp";
+import artV8PapaFeeding from "@/assets/family-learning/cozy/papa-feeding.webp";
+import artV8GardenNestBench from "@/assets/family-learning/cozy/garden-nest-bench.webp";
+import artV8GardenWildCorner from "@/assets/family-learning/cozy/garden-wild-corner.webp";
+import artV8GardenMower from "@/assets/family-learning/cozy/garden-mower.webp";
+import artV8GiantChild from "@/assets/family-learning/cozy/giant-child.webp";
+import artV8Waldfee from "@/assets/family-learning/cozy/waldfee.webp";
+import artV8MamaAlarm from "@/assets/family-learning/cozy/mama-alarm.webp";
+import artV8WarmBlanket from "@/assets/family-learning/cozy/warm-blanket.webp";
+import artV8FeedingTrips from "@/assets/family-learning/cozy/feeding-trips.webp";
+import artV8ChoiceBench from "@/assets/family-learning/cozy/choice-bench.webp";
+import artV8ChoiceClose from "@/assets/family-learning/cozy/choice-close.webp";
+import artV8ChoiceBread from "@/assets/family-learning/cozy/choice-bread.webp";
+import artV8ChoiceDoorbell from "@/assets/family-learning/cozy/choice-doorbell.webp";
+import artV8NextNestbuild from "@/assets/family-learning/cozy/next-nestbuild.webp";
+import artV8NextSing from "@/assets/family-learning/cozy/next-sing.webp";
+import artV8NextWinter from "@/assets/family-learning/cozy/next-winter.webp";
+import artV8PartFeet from "@/assets/family-learning/cozy/part-feet.webp";
+import artV8PartWing from "@/assets/family-learning/cozy/part-wing.webp";
+import artV8PeekFeathers from "@/assets/family-learning/cozy/peek-feathers.webp";
+import artV8GrowthTwoWeeks from "@/assets/family-learning/cozy/growth-two-weeks.webp";
+import artV8UseProtect from "@/assets/family-learning/cozy/use-protect.webp";
+import artV8UseFly from "@/assets/family-learning/cozy/use-fly.webp";
+import artV8UseEat from "@/assets/family-learning/cozy/use-eat.webp";
+import artV8WeatherRain from "@/assets/family-learning/cozy/weather-rain.webp";
+import cozyPhotoEggtooth from "@/assets/family-learning/cozy/photo-eggtooth.webp";
+import cozyPhotoNestlings from "@/assets/family-learning/cozy/photo-nestlings.webp";
+import cozyPhotoPinfeathers from "@/assets/family-learning/cozy/photo-pinfeathers.webp";
+import cozyPhotoRobinNest from "@/assets/family-learning/cozy/photo-robin-nest.webp";
 
 const WOOD = "#b8793f";
 const WOOD_DARK = "#7a4a22";
@@ -414,6 +454,79 @@ function Worm({ x, y }: { x: number; y: number }) {
 }
 function Berry({ x, y }: { x: number; y: number }) {
   return <circle cx={x} cy={y} r={3.5} fill="#b3203a" stroke="#6e1222" strokeWidth={0.8} />;
+}
+
+// Nov 29 — Isabel Visit 8: the three care signs, as in the condition row (workshop-scene.tsx CONDITION_PARTS): same emoji, same dot colours.
+const SIGN_EMOJI = { bauch: "🐛", waerme: "☀️", schutz: "🛡️" } as const;
+type SignKind = keyof typeof SIGN_EMOJI;
+function SignCard() {
+  return <rect x={4} y={10} width={72} height={60} rx={10} fill="#f6efe2" stroke="#e3d6bd" strokeWidth={1.5} />;
+}
+/** One sign; with `value` it shows its three dots (orange at 1 or less, as in the row), `ring` marks the one the page is about. */
+function CareSign({ kind, x, y, value, size = 18, ring = false }: { kind: SignKind; x: number; y: number; value?: number; size?: number; ring?: boolean }) {
+  const lit = value ?? 0;
+  const color = lit <= 1 ? "#d9822b" : "#6f8f5a";
+  const dotsY = y + size * 0.62 + 6;
+  return (
+    <g>
+      {ring && <rect x={x - 10.5} y={y - size * 0.75} width={21} height={size * 1.37 + 12} rx={6} fill="none" stroke="#d9822b" strokeWidth={1.6} strokeDasharray="3 2.5" />}
+      <text x={x} y={y + size * 0.35} textAnchor="middle" fontSize={size}>{SIGN_EMOJI[kind]}</text>
+      {value !== undefined && [0, 1, 2].map((i) => <circle key={i} cx={x - 6 + i * 6} cy={dotsY} r={2.3} fill={i < lit ? color : "#dcd3c2"} />)}
+    </g>
+  );
+}
+function SignRow({ bauch, waerme, schutz, ring }: { bauch: number; waerme: number; schutz: number; ring?: SignKind }) {
+  return (
+    <g>
+      <SignCard />
+      <CareSign kind="bauch" x={18} y={34} value={bauch} size={16} ring={ring === "bauch"} />
+      <CareSign kind="waerme" x={40} y={34} value={waerme} size={16} ring={ring === "waerme"} />
+      <CareSign kind="schutz" x={62} y={34} value={schutz} size={16} ring={ring === "schutz"} />
+    </g>
+  );
+}
+/** Zehner box on the left, Einer box on the right; `hot` outlines the box the page is filling. */
+function TensBoxes({ tens, ones, hot }: { tens?: string; ones?: string; hot?: "tens" | "ones" }) {
+  const box = (x: number, on: boolean) => <rect x={x} y={24} width={28} height={38} rx={5} fill="#fffdf8" stroke={on ? "#d9822b" : "#7a4a22"} strokeWidth={on ? 3 : 2} />;
+  const digit = (x: number, d: string, on: boolean) => <text x={x} y={54} textAnchor="middle" fontSize={30} fontWeight={700} fill={on ? "#d9822b" : "#2f2a24"}>{d}</text>;
+  return (
+    <g>
+      <text x={24} y={19} textAnchor="middle" fontSize={12} fontWeight={700} fill="#7a4a22">Z</text>
+      <text x={56} y={19} textAnchor="middle" fontSize={12} fontWeight={700} fill="#7a4a22">E</text>
+      {box(10, hot === "tens")}
+      {box(42, hot === "ones")}
+      {tens && digit(24, tens, hot === "tens")}
+      {ones && digit(56, ones, hot === "ones")}
+    </g>
+  );
+}
+/** A bundle of five tally strokes (four and a slash), or `n` single strokes. */
+function Tally({ x, y, n = 5 }: { x: number; y: number; n?: number }) {
+  const strokes = Math.min(n, 4);
+  return (
+    <g stroke="#2f2a24" strokeWidth={1.7} strokeLinecap="round">
+      {Array.from({ length: strokes }, (_, i) => <path key={i} d={`M${x + i * 4} ${y}v10`} />)}
+      {n >= 5 && <path d={`M${x - 2.5} ${y + 9}L${x + 14.5} ${y + 1}`} />}
+    </g>
+  );
+}
+/** Schematic chick from the side, light so the inside shows: gullet and stomach are drawn by the caller. */
+function ChickInside({ children }: { children: ReactNode }) {
+  return (
+    <g>
+      <ellipse cx={36} cy={48} rx={25} ry={20} fill="#efe3cc" stroke="#8a6a45" strokeWidth={2} />
+      <circle cx={57} cy={25} r={12} fill="#efe3cc" stroke="#8a6a45" strokeWidth={2} />
+      <path d="M67 19l10 -3 -7 8z" fill="#e0a020" stroke="#a8852e" strokeWidth={1} />
+      <path d="M68 26l8 4 -9 1z" fill="#e0a020" stroke="#a8852e" strokeWidth={1} />
+      <circle cx={59} cy={21} r={1.6} fill="#2f2a24" />
+      <path d="M22 66v6m-3 0h6M40 68v5m-3 0h6" stroke="#a8852e" strokeWidth={1.6} fill="none" strokeLinecap="round" />
+      {children}
+    </g>
+  );
+}
+/** The skin a feather grows out of (bottom of the three feather frames). */
+function FeatherSkin() {
+  return <path d="M6 68q34 -7 68 0v8h-68z" fill="#f0c9b0" stroke="#d9a58a" strokeWidth={1.2} />;
 }
 
 function Shape({ id }: { id: WorkshopPicture }) {
@@ -975,6 +1088,198 @@ function Shape({ id }: { id: WorkshopPicture }) {
     case "chick-eyes-open-beak-closed":
     case "chick-eyes-closed-beak-open":
     case "chick-eyes-closed-beak-closed":
+    // Nov 29 — Isabel Visit 8: diagrams and signs, drawn (the rest of the visit's stand-ins follow below).
+    case "sign-belly":
+      return <g><SignCard /><CareSign kind="bauch" x={40} y={38} size={34} /></g>;
+    case "sign-sun":
+      return <g><SignCard /><CareSign kind="waerme" x={40} y={38} size={34} /></g>;
+    case "sign-shield":
+      return <g><SignCard /><CareSign kind="schutz" x={40} y={38} size={34} /></g>;
+    case "signs-three":
+      return <SignRow bauch={2} waerme={2} schutz={2} />;
+    case "signs-belly-sun":
+      return <g><SignCard /><CareSign kind="bauch" x={26} y={34} value={2} size={20} /><CareSign kind="waerme" x={54} y={34} value={2} size={20} /></g>;
+    case "signs-shield":
+      return <g><SignCard /><CareSign kind="schutz" x={40} y={32} value={2} size={26} /></g>;
+    // After «close» at I86C-WAHL: belly and warmth are down to one dot, protection still has two.
+    case "signs-one-left":
+      return <SignRow bauch={1} waerme={1} schutz={2} />;
+    // Isa died of hunger (close + bread): belly empty.
+    case "signs-empty-belly":
+      return <SignRow bauch={0} waerme={1} schutz={2} ring="bauch" />;
+    // Isa was caught (only possible after the first return, so the others stand at one).
+    case "signs-empty-shield":
+      return <SignRow bauch={1} waerme={1} schutz={0} ring="schutz" />;
+    // After the Waldfee: every sign at one dot.
+    case "signs-one-each":
+      return <SignRow bauch={1} waerme={1} schutz={1} />;
+    case "tens-boxes-empty":
+      return <TensBoxes />;
+    case "tens-boxes-4":
+      return <TensBoxes ones="4" hot="ones" />;
+    case "tens-ones":
+      return <TensBoxes tens="2" ones="4" hot="tens" />;
+    // «vier-und-zwanzig»: the four is heard first, although it is written last.
+    case "tens-hear-24":
+      return (
+        <g>
+          <path d="M10 14h60a6 6 0 0 1 6 6v26a6 6 0 0 1 -6 6h-34l-10 12 2 -12h-18a6 6 0 0 1 -6 -6v-26a6 6 0 0 1 6 -6z" fill="#fffdf8" stroke="#7a4a22" strokeWidth={2} />
+          <text x={17} y={43} textAnchor="middle" fontSize={26} fontWeight={700} fill="#d9822b">4</text>
+          <text x={36} y={39} textAnchor="middle" fontSize={8} fontWeight={700} fill="#7a4a22">und</text>
+          <text x={59.5} y={43} textAnchor="middle" fontSize={21} fontWeight={700} fill="#2f2a24">20</text>
+        </g>
+      );
+    // Ida's notebook: 24 feeding visits, two rows of ten (two bundles of five each) and four more.
+    case "heft-tally":
+      return (
+        <g>
+          <rect x={12} y={8} width={58} height={64} rx={4} fill="#fffdf8" stroke={WOOD_DARK} strokeWidth={2} />
+          {[16, 28, 40, 52, 64].map((y) => <circle key={y} cx={17} cy={y} r={1.6} fill={WOOD_DARK} />)}
+          <path d="M24 30h42M24 48h42M24 66h42" stroke="#e3d6bd" strokeWidth={1} />
+          <Tally x={27} y={16} /><Tally x={48} y={16} />
+          <Tally x={27} y={34} /><Tally x={48} y={34} />
+          <Tally x={27} y={52} n={4} />
+        </g>
+      );
+    case "stomach-tiny":
+      return (
+        <ChickInside>
+          <path d="M60 30q-6 10 -18 16" stroke="#e58a8a" strokeWidth={2.4} fill="none" strokeLinecap="round" />
+          <ellipse cx={38} cy={49} rx={5.5} ry={4.5} fill="#f2a7a7" stroke="#b0454a" strokeWidth={1.6} />
+        </ChickInside>
+      );
+    // The same small stomach, stuffed with bread: full, and nothing in it that a chick can use.
+    case "stomach-bread":
+      return (
+        <ChickInside>
+          <path d="M60 30q-6 10 -18 16" stroke="#e58a8a" strokeWidth={2.4} fill="none" strokeLinecap="round" />
+          <ellipse cx={37} cy={50} rx={10} ry={8} fill="#f2a7a7" stroke="#b0454a" strokeWidth={1.6} />
+          <path d="M30 48q2 -4 6 -2t5 -1q3 0 3 4t-3 5q-3 2 -6 0t-5 -1q-2 -2 0 -5z" fill={WOOD_LIGHT} stroke={WOOD} strokeWidth={1} />
+        </ChickInside>
+      );
+    // Just before hatching: the chick fills the egg, head tucked, the egg tooth on the beak against the shell.
+    case "egg-inside-tight":
+      return (
+        <g>
+          <ellipse cx={40} cy={42} rx={24} ry={30} fill="#fbf6ea" stroke="#b9ad8f" strokeWidth={2.5} />
+          <ellipse cx={38} cy={50} rx={17} ry={19} fill="#d8b98a" stroke="#8a6a45" strokeWidth={1.5} />
+          <path d="M27 46q8 -8 18 0q-2 12 -12 14" fill="none" stroke="#8a6a45" strokeWidth={1.5} strokeLinecap="round" />
+          <circle cx={43} cy={28} r={10} fill="#d8b98a" stroke="#8a6a45" strokeWidth={1.5} />
+          <path d="M40 27q3 2 6 0" fill="none" stroke="#2f2a24" strokeWidth={1.3} strokeLinecap="round" />
+          <path d="M51 23l6 -1 -5 6z" fill="#e0a020" stroke="#a8852e" strokeWidth={0.8} />
+          <circle cx={56} cy={22.4} r={1.7} fill="#ffffff" stroke="#555" strokeWidth={0.8} />
+          <path d="M30 66q4 3 9 1" fill="none" stroke="#a8852e" strokeWidth={1.5} strokeLinecap="round" />
+        </g>
+      );
+    // A feather grows, frame 1: a closed tube pushes out of the skin.
+    case "feather-1-tube":
+      return (
+        <g>
+          <path d="M36.5 68L38.5 36q1.5 -5 3 0L43.5 68z" fill="#9fb6c9" stroke="#5b7890" strokeWidth={1.4} />
+          <path d="M40 66v-18" stroke="#c96a6a" strokeWidth={1.4} strokeLinecap="round" />
+          <FeatherSkin />
+        </g>
+      );
+    // Frame 2: the tube breaks open at the tip, the feather comes out like a brush.
+    case "feather-2-brush":
+      return (
+        <g>
+          <path d="M40 46L29 24M40 46L34 19M40 46V16M40 46L46 19M40 46L51 24" stroke="#8a6a45" strokeWidth={2.4} strokeLinecap="round" />
+          <path d="M36.5 68L38 44h4L43.5 68z" fill="#9fb6c9" stroke="#5b7890" strokeWidth={1.4} />
+          <path d="M26 40l3 2M54 41l-3 2M31 47l2 1" stroke="#9fb6c9" strokeWidth={2} strokeLinecap="round" />
+          <FeatherSkin />
+        </g>
+      );
+    // Frame 3: the tube is gone, the feather is open.
+    case "feather-3-done":
+      return (
+        <g>
+          <path d="M40 56V67" stroke="#7a4a22" strokeWidth={2.4} strokeLinecap="round" />
+          <path d="M40 59q-7 0 -10 -5M40 61q-8 1 -11 -2M40 63q-6 2 -9 0M40 59q7 0 10 -5M40 61q8 1 11 -2M40 63q6 2 9 0" stroke="#b9a58a" strokeWidth={1.3} strokeLinecap="round" fill="none" />
+          <path d="M40 8C44 8 48 12 49.5 19C50.5 23 51 27 51 31L44.5 35L51 35.5C50.8 45 47 53 40 56C33 53 29.2 45 29 35C28.8 24 33 8 40 8z" fill="#8a6a45" stroke="#6b4f34" strokeWidth={1.2} strokeLinejoin="round" />
+          <path d="M40 14l-4 -3.5M40 16.5l-5.5 -3.5M40 19l-7 -3.5M40 21.5l-8 -3.5M40 24l-8.6 -3.5M40 26.5l-9 -3.5M40 29l-9.4 -3.5M40 31.5l-9.6 -3.5M40 34l-9.6 -3.5M40 36.5l-9.6 -3.5M40 39l-9.5 -3.5M40 41.5l-9.2 -3.5M40 44l-8.8 -3.5M40 46.5l-8 -3.5M40 49l-7 -3.5M40 51.5l-5.5 -3.5M40 54l-3.5 -3M40 14l4 -3.5M40 16.5l5.5 -3.5M40 19l7 -3.5M40 21.5l8 -3.5M40 24l8.6 -3.5M40 26.5l9 -3.5M40 29l9.4 -3.5M40 31.5l9.6 -3.5M40 34l9.6 -3.5M40 39l5 -3.5M40 41.5l9.2 -3.5M40 44l8.8 -3.5M40 46.5l8 -3.5M40 49l7 -3.5M40 51.5l5.5 -3.5M40 54l3.5 -3" stroke="#5a412a" strokeWidth={0.55} strokeLinecap="round" />
+          <path d="M40 11V56" stroke="#f4efe2" strokeWidth={1.3} strokeLinecap="round" />
+          <FeatherSkin />
+        </g>
+      );
+    case "feather-blood":
+      return (
+        <g>
+          <path d="M30 69L34 19Q40 7 46 19L50 69Z" fill="#c8d9e5" stroke="#5b7890" strokeWidth={2} />
+          <path d="M40 68V23" fill="none" stroke="#bb5555" strokeWidth={3} strokeLinecap="round" />
+          <path d="m36.5 30 3.5-5 3.5 5m-7 15 3.5-5 3.5 5m-7 15 3.5-5 3.5 5" fill="none" stroke="#fff0e5" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
+          <FeatherSkin />
+        </g>
+      );
+    case "feather-preen":
+      return (
+        <g>
+          <path d="M27 67L29 34h6l3 33z" fill="#9fb6c9" stroke="#5b7890" strokeWidth={1.5} />
+          <path d="M32 36 22 23m10 13-4-18m4 18 1-20m-1 20 9-16" stroke="#8a6a45" strokeWidth={2} strokeLinecap="round" />
+          <FeatherSkin />
+          <path d="M78 17q-19-4-23 11l1 13 22 8z" fill="#ba9876" stroke="#6b4f34" strokeWidth={1.5} />
+          <circle cx={62} cy={29} r={2} fill="#312a23" />
+          <path d="M57 35 37 39l21 3m-1 0-19 7 22-3" fill="#e4a74e" stroke="#8c6333" strokeWidth={1.4} strokeLinejoin="round" />
+          <path d="m23 41-4-2m5 8-5 2m19 5 4-3" stroke="#7e9bb1" strokeWidth={2} strokeLinecap="round" />
+        </g>
+      );
+    case "feather-jacket":
+    case "jacket-gaps": {
+      const gaps = id === "jacket-gaps";
+      return (
+        <g>
+          <path d="M12 60Q13 29 36 33Q47 23 62 33Q76 43 68 61Q57 69 25 68Z" fill="#f0c9b0" stroke="#a8735d" strokeWidth={1.5} />
+          {(gaps ? [[21, 52], [39, 45], [56, 51], [33, 62], [58, 63]] : [[19, 50], [29, 45], [40, 42], [51, 40], [61, 43], [24, 60], [35, 57], [46, 55], [56, 53], [60, 62], [43, 65]]).map(([x, y]) => (
+            <g key={`${x}-${y}`} transform={`translate(${x} ${y}) rotate(28)`}>
+              {gaps ? <path d="M-2.2 0 -1.5-9Q0-12 1.5-9L2.2 0Z" fill="#9fb6c9" stroke="#5b7890" strokeWidth={1.2} /> : <path d="M0 2Q-7-3 0-13Q7-4 0 2Z" fill="#8a6a45" stroke="#6b4f34" strokeWidth={1.2} />}
+            </g>
+          ))}
+          {gaps ? <path d="M9 25q5-3 10 0t10 0m25-5q5-3 10 0t10 0" fill="none" stroke="#5b8fa8" strokeWidth={2} strokeLinecap="round" /> : <path d="M29 26q-3-4 0-8m12 5q-3-4 0-8m12 9q-3-4 0-8" fill="none" stroke="#d18a36" strokeWidth={2} strokeLinecap="round" />}
+        </g>
+      );
+    }
+    // Nov 29 — Isabel Visit 8: stand-ins; painted, photographed or drawn below (RASTER_PICTURES / Shape).
+    case "cat-mimi":
+    case "cat-mimi-watching":
+    case "cat-prowling":
+    case "cat-window":
+    case "chick-day9":
+    case "chick-still":
+    case "chick-weak":
+    case "choice-bench":
+    case "choice-bread":
+    case "choice-cat-garden":
+    case "choice-close":
+    case "choice-doorbell":
+    case "choice-wild":
+    case "feeding-trips":
+    case "garden-mower":
+    case "garden-nest-bench":
+    case "garden-wild-corner":
+    case "giant-child":
+    case "growth-two-weeks":
+    case "mama-alarm":
+    case "mama-on-nest":
+    case "nest-alone":
+    case "nest-five-chicks":
+    case "papa-feeding":
+    case "part-feet":
+    case "part-wing":
+    case "photo-eggtooth":
+    case "photo-nestlings":
+    case "photo-pinfeathers":
+    case "photo-robin-nest":
+    case "waldfee":
+    case "warm-blanket":
+    case "peek-feathers":
+    case "next-sing":
+    case "next-winter":
+    case "next-nestbuild":
+    case "use-protect":
+    case "use-fly":
+    case "use-eat":
+    case "weather-rain":
+    case "chick-hungry":
     case "next-bath-chick":
       return <g><rect x={8} y={8} width={64} height={64} rx={12} fill="#f3ead8" stroke="#c9b28c" strokeWidth={2} /><ellipse cx={40} cy={44} rx={14} ry={18} fill="#f4efe2" stroke="#b9ad8f" strokeWidth={2} /></g>;
     // Nov 22: a 5-Rappen coin (golden, «5»), drawn like the counters.
@@ -1031,6 +1336,48 @@ const HARVEST_TABLE_ART: Record<string, string> = {
 // middleware) or a map-manifest file (already allowed for the child device). Ids not listed here keep their vector drawing.
 const MAP = "/family/home-map/";
 const RASTER_PICTURES: Partial<Record<WorkshopPicture, StaticImageData | string>> = {
+  // Nov 29 — Isabel Visit 8: real photos (Wikimedia Commons; credits in PHOTO_CREDITS).
+  "chick-day9": isaState0,
+  "chick-hungry": isaState1,
+  "chick-weak": isaState2,
+  "chick-still": isaState3,
+  "cat-mimi": artV8CatMimi,
+  "cat-mimi-watching": artV8CatMimiWatching,
+  "cat-prowling": artV8CatProwling,
+  "cat-window": artV8CatWindow,
+  "nest-alone": artV8NestAlone,
+  "nest-five-chicks": artV8NestFiveChicks,
+  "mama-on-nest": artV8MamaOnNest,
+  "papa-feeding": artV8PapaFeeding,
+  "garden-nest-bench": artV8GardenNestBench,
+  "garden-wild-corner": artV8GardenWildCorner,
+  "garden-mower": artV8GardenMower,
+  "giant-child": artV8GiantChild,
+  "waldfee": artV8Waldfee,
+  "mama-alarm": artV8MamaAlarm,
+  "warm-blanket": artV8WarmBlanket,
+  "feeding-trips": artV8FeedingTrips,
+  "choice-bench": artV8ChoiceBench,
+  "choice-close": artV8ChoiceClose,
+  "choice-bread": artV8ChoiceBread,
+  "choice-doorbell": artV8ChoiceDoorbell,
+  "next-nestbuild": artV8NextNestbuild,
+  "next-sing": artV8NextSing,
+  "next-winter": artV8NextWinter,
+  "part-feet": artV8PartFeet,
+  "part-wing": artV8PartWing,
+  "peek-feathers": artV8PeekFeathers,
+  "growth-two-weeks": artV8GrowthTwoWeeks,
+  "use-protect": artV8UseProtect,
+  "use-fly": artV8UseFly,
+  "use-eat": artV8UseEat,
+  "weather-rain": artV8WeatherRain,
+  "choice-cat-garden": artV8CatProwling,
+  "choice-wild": artV8GardenWildCorner,
+  "photo-eggtooth": cozyPhotoEggtooth,
+  "photo-pinfeathers": cozyPhotoPinfeathers,
+  "photo-robin-nest": cozyPhotoRobinNest,
+  "photo-nestlings": cozyPhotoNestlings,
   // Nov 22 — Isabel Visit 7 (Nabu's art). `coin-five` stays drawn (like the counters).
   "chicks-day4": cozyChicksDay4,
   "hatch-1-hole": cozyHatch1Hole,

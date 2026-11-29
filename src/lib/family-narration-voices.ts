@@ -44,7 +44,9 @@ export function catalogKeysByVisit(content: LearningContent): Map<string, Set<st
  */
 export function pinPreviousVoices(catalog: NarrationLine[], isabelContent: LearningContent): NarrationLine[] {
   const byVisit = catalogKeysByVisit(isabelContent);
+  const fairySteps = new Set(isabelContent.missions?.find(m => m.id === "MISSION-IDA-CHICK-FEATHERS")?.steps.filter(s => s.character === "waldfee").map(s => s.id));
   return catalog.map((l) => {
+    if (l.child === "isabel" && l.slot === "de-female" && l.where?.length && l.where.every(id => fairySteps.has(id))) return { ...l, voice: "waldfee" as const };
     const rule = l.slot ? NEW_VOICE_FROM[l.slot] : undefined;
     if (!rule) return l;
     if (l.where?.[0] === "chess") return { ...l, voice: "previous" as const };

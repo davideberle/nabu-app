@@ -53,7 +53,7 @@ export type ResolvedVoice = {
   /** Provider speed the clip is recorded with (null = the voice's normal speed). */
   speed: number | null;
   /** Which of the slot's voices: the current one, or the previous one a finished visit keeps. */
-  era: "current" | "previous";
+  era: "current" | "previous" | "waldfee";
   /** First 12 hex of sha256(voice id [+ speed]): the clip folder and the ETag stem. Never the voice id itself. */
   key: string;
 };
@@ -61,8 +61,13 @@ export type ResolvedVoice = {
 const voiceKeyOf = (voiceId: string, speed: number | null) => createHash("sha256").update(speed === null ? voiceId : `${voiceId}|speed=${speed}`).digest("hex").slice(0, 12);
 
 /** The voice a catalogued line is recorded and played in, or null (no slot, or the slot has no voice configured). */
-export function resolveLineVoice(l: { slot?: VoiceSlot | string | null; voice?: "previous" }, env: Env = process.env): ResolvedVoice | null {
+export function resolveLineVoice(l: { slot?: VoiceSlot | string | null; voice?: "previous" | "waldfee" }, env: Env = process.env): ResolvedVoice | null {
   if (!l.slot || !isVoiceSlot(l.slot)) return null;
+  if (l.voice === "waldfee") {
+    if (l.slot !== "de-female") return null;
+    const voiceId = "iyscHPBBWOqnjHpyGETU"; // Hannah, the approved German storyteller (voice registry, Oct 29).
+    return { voiceId, speed: null, era: "waldfee", key: voiceKeyOf(voiceId, null) };
+  }
   const current = resolveSlotVoiceId(l.slot, env);
   if (l.voice === "previous") {
     const prev = env[previousVoiceEnv(l.slot)]?.trim();
@@ -75,7 +80,7 @@ export function resolveLineVoice(l: { slot?: VoiceSlot | string | null; voice?: 
 }
 
 /** The voice id of a line (see `resolveLineVoice`), or null — a line without a slot is never recorded. */
-export function lineVoiceId(l: { slot?: VoiceSlot; voice?: "previous" }, env: Env = process.env): string | null {
+export function lineVoiceId(l: { slot?: VoiceSlot; voice?: "previous" | "waldfee" }, env: Env = process.env): string | null {
   return resolveLineVoice(l, env)?.voiceId ?? null;
 }
 
@@ -102,7 +107,7 @@ export function lineClipPathname(v: ResolvedVoice, lineId: string): string {
 }
 
 /** The validator of one clip: changes when the line's resolved voice (or its speed) changes, so a device never replays another voice. */
-export function clipEtag(l: { slot?: VoiceSlot | string | null; id: string; voice?: "previous" }, env: Env = process.env): string | null {
+export function clipEtag(l: { slot?: VoiceSlot | string | null; id: string; voice?: "previous" | "waldfee" }, env: Env = process.env): string | null {
   const v = resolveLineVoice(l, env);
   return v ? `"${v.key}-${l.id}"` : null;
 }
@@ -176,7 +181,7 @@ export async function budgetSpent(approval: string, token: string, deps: StoreDe
 }
 
 /** The stored clip of one catalogued line in its resolved voice, or null (no voice, no store, not recorded). */
-export async function readNarrationClip(l: { slot?: VoiceSlot | string | null; id: string; voice?: "previous" }, deps: StoreDeps = {}): Promise<ReadableStream<Uint8Array> | null> {
+export async function readNarrationClip(l: { slot?: VoiceSlot | string | null; id: string; voice?: "previous" | "waldfee" }, deps: StoreDeps = {}): Promise<ReadableStream<Uint8Array> | null> {
   const env = deps.env ?? process.env;
   const voice = resolveLineVoice(l, env);
   const token = env.BLOB_READ_WRITE_TOKEN;
@@ -251,7 +256,7 @@ export type NarrationPlan = {
   missing: number;
   missingCharacters: number;
   /** Per slot × resolved voice («current» or «previous», with the provider speed if any): counts only, no text, no ids. */
-  groups: { slot: VoiceSlot; voice: "current" | "previous"; speed: number | null; lines: number; missing: number; missingCharacters: number }[];
+  groups: { slot: VoiceSlot; voice: "current" | "previous" | "waldfee"; speed: number | null; lines: number; missing: number; missingCharacters: number }[];
   /** Lines whose slot has no voice configured (never recorded) and lines naming a child (never sent). */
   unconfigured: number;
   personalSkipped: number;

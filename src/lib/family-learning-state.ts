@@ -444,7 +444,7 @@ export type LogReviewRecord = {
 };
 
 export type StoryChoice = { value: string; optionId: string; kind: "preset" | "own"; visit: string; at: string };
-export type StoryChoices = { turtleName?: StoryChoice; roofColor?: StoryChoice; birdFood?: StoryChoice; /** Nov 21 (Isabel Visit 6): the name she wrote for her chick (text only, never spoken). */ chickName?: StoryChoice };
+export type StoryChoices = { chickCondition?: { bauch: number; waerme: number; schutz: number }; turtleName?: StoryChoice; roofColor?: StoryChoice; birdFood?: StoryChoice; /** Nov 21 (Isabel Visit 6): the name she wrote for her chick (text only, never spoken). */ chickName?: StoryChoice };
 
 export type MissionState = {
   missionId: string;

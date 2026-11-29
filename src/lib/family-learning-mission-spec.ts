@@ -228,11 +228,20 @@ export type MissionWrite = {
 };
 
 /** Content v7: a judgment between plans — every `viable` option is a legitimate choice (none is "the" answer); a non-viable one breaks a stated rule and gets its reviewed explanation. */
+export type MissionEffect = { bauch?: number; waerme?: number; schutz?: number };
 export type MissionDecide = {
   prompt: string;
-  rule: string;
+  /** Missing on a `consequence` decide: nothing is right or wrong there. */
+  rule?: string;
+  /** Isabel, Visit 8: a care decision with consequences. Both options are valid and unscored; each
+   *  moves the chick's condition (`effect`) and tells what happened (`after`, with `afterPicture`). */
+  consequence?: boolean;
   /** `guard`: a short word that gives this right option away; Nokt may not say it while the choice is open. `own`: his own word instead of a preset. */
-  options: { id: string; label: string; viable: boolean; feedback: string; grid?: MissionGrid | null; picture?: string; guard?: string; own?: boolean; word?: string }[];
+  options: {
+    id: string; label: string; viable?: boolean; feedback?: string; grid?: MissionGrid | null; picture?: string;
+    guard?: string; own?: boolean; word?: string;
+    effect?: MissionEffect; afterPicture?: string; after?: MissionLine[];
+  }[];
   /** Nov 8 arcs: the choice is kept for later visits (`state.story`), e.g. the turtle's name or the roof color. */
   storyKey?: "turtleName" | "roofColor" | "birdFood" | "chickName";
   /** Nov 21 (Isabel Visit 6): she taps one of `pick` pictures, then writes a name (letters only, at most `max`); kept as a writing sample, never scored, never spoken. */
@@ -295,6 +304,18 @@ export const WORKSHOP_PICTURES = [
   "animal-robin", "animal-turtle", "animal-dog", "animal-baby", "milk-bottle",
   "chick-eyes-open-beak-open", "chick-eyes-open-beak-closed", "chick-eyes-closed-beak-open", "chick-eyes-closed-beak-closed",
   "next-bath-chick", "coin-five",
+  // Nov 28 — Isabel Visit 8 «Isa bekommt Federn»: condition signs, teaching pages, photos, the Waldfee
+  "cat-mimi", "cat-mimi-watching", "cat-prowling", "cat-window", "chick-day9", "chick-still",
+  "chick-weak", "choice-bench", "choice-bread", "choice-cat-garden", "choice-close", "choice-doorbell",
+  "choice-wild", "egg-inside-tight", "feather-1-tube", "feather-2-brush", "feather-3-done", "feather-blood",
+  "feather-jacket", "feather-preen", "feeding-trips", "garden-mower", "garden-nest-bench", "garden-wild-corner",
+  "giant-child", "growth-two-weeks", "heft-tally", "jacket-gaps", "mama-alarm", "mama-on-nest",
+  "nest-alone", "nest-five-chicks", "papa-feeding", "part-feet", "part-wing", "photo-eggtooth",
+  "photo-nestlings", "photo-pinfeathers", "photo-robin-nest", "sign-belly", "sign-shield", "sign-sun",
+  "signs-belly-sun", "signs-empty-belly", "signs-empty-shield", "signs-one-each", "signs-one-left", "signs-shield",
+  "signs-three", "stomach-bread", "stomach-tiny", "tens-boxes-4", "tens-boxes-empty", "tens-hear-24",
+  "tens-ones", "waldfee", "warm-blanket", "peek-feathers", "next-sing", "next-winter",
+  "next-nestbuild", "use-protect", "use-fly", "use-eat", "weather-rain", "chick-hungry",
 ] as const;
 export type WorkshopPicture = (typeof WORKSHOP_PICTURES)[number];
 
@@ -349,7 +370,13 @@ export type MissionStep = {
    * Step 1 (S1-11): `ifEvidence: "independent"` is the opposite — offered only when the named step ended right first time
    * without help (the harder version); otherwise `not-needed`.
    */
-  when?: { step: string; unlessEvidence: "independent" } | { step: string; ifEvidence: "independent" };
+  /** `diedAt` / `condition` (Isabel, Visit 8): the step only exists when the chick's derived condition
+   *  hit 0 at that care decision, or is low right now. Otherwise it resolves "not-needed". */
+  when?:
+    | { step: string; unlessEvidence: "independent" }
+    | { step: string; ifEvidence: "independent" }
+    | { diedAt: string }
+    | { condition: "low" };
   /**
    * Step 1 (S1-11): this step is one authored version of a main station — `normal` (always offered), `harder` (offered after
    * the normal one was right first time unaided), `easier` (after a miss and the teaching), or `normal-again` (a fresh normal
@@ -409,6 +436,7 @@ export type MissionStep = {
    * orders them (after teaching, the step's own objective). `right` / `wrong` are said after her first ordering, `order` asks for
    * the ordering. The explanation (the listening text) is said once, never repeated by these lines.
    */
+  live?: { topic: "why-chick-cannot-fly-yet"; maxTurns: 3; fallback: MissionLine[] };
   priorKnowledge?: { know: string; show: string; right: string; wrong: string; order: string; objective: string };
   /** Nov 22 (a `spell` question): the word was said in the intro, so she may answer without tapping the ear first. */
   listenOptional?: boolean;

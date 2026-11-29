@@ -26,7 +26,7 @@ import { checkAdaptiveBudget, COUNTER_ICONS, WORKSHOP_PICTURES, type MissionDef,
 import { ASSISTANT_IDENTITIES, slotFitsCharacter } from "./family-voice-registry.ts";
 
 export const ISABEL_CONTENT_ID = "isabel-workshop";
-export const ISABEL_CONTENT_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
+export const ISABEL_CONTENT_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8];
 export const ISABEL_MISSION_ID = "MISSION-OLD-LILA-WORKSHOP";
 export const ISABEL_GARDEN_MISSION_ID = "MISSION-IDA-GARDEN";
 /** Step 1 (content v3): Isabel Visit 3 «Ernten und probieren» (internal visit id v4, learner-facing «Besuch 3»). */
@@ -41,6 +41,8 @@ export const ISABEL_FOOD_MISSION_ID = "MISSION-IDA-FOOD";
 export const ISABEL_CHICK_MISSION_ID = "MISSION-IDA-CHICK";
 /** Content v7 (Nov 22): Isabel Visit 7 «Wann kann Isa sehen?» (internal visit id v8, learner-facing «Besuch 7»), arc «Mein Küken». */
 export const ISABEL_CHICK_EYES_MISSION_ID = "MISSION-IDA-CHICK-EYES";
+/** Content v8 (Nov 28): Isabel Visit 8 «Isa bekommt Federn» (internal visit id v9, learner-facing «Besuch 8»), arc «Mein Küken». First visit where the chick has a condition that follows her decisions. */
+export const ISABEL_CHICK_FEATHERS_MISSION_ID = "MISSION-IDA-CHICK-FEATHERS";
 export const EXPECTED_WORKSHOP_STEPS: readonly string[] = ["W1-HELLO", "W2-MAKE", "W3-MATERIALS", "W4-COUNT", "W5-TENS", "W6-TENS-AGAIN", "W7-EASIER", "W8-READ", "W9-LISTEN", "W10-CRAFT", "W11-ROOM"];
 export const EXPECTED_GARDEN_STEPS: readonly string[] = ["IG1-HELLO", "IG2-PLANT", "IG3-STICKS", "IG4-STICKS-AGAIN", "IG5-PLANTING", "IG6-PLANTING-EASIER", "IG7-READ", "IG8-LISTEN", "IG9-CRAFT", "IG10-GARDEN"];
 export const EXPECTED_HARVEST_STEPS: readonly string[] = ["IH1-HELLO", "IH2-PICK", "IH3-BUNDLE", "IH4-TENS", "IH5-TENS-AGAIN", "IH6-PLUS", "IH6H-BRIDGE", "IH6E-SMALL", "IH7-READ", "IH8-READ", "IH9-PHRASE", "IH10-LISTEN", "IH11-HARVEST"];
@@ -49,7 +51,23 @@ export const EXPECTED_BIRD_STEPS: readonly string[] = ["IV1-HELLO", "IV2-WARM", 
 export const EXPECTED_FOOD_STEPS: readonly string[] = ["IF1-HELLO", "IF2-WARM", "IF2E-WARM-EASY", "IF2N-NEST", "IF3-SEEDS", "IF3E-SEEDS-EASY", "IF4-MORE", "IF4E-MORE-EASY", "IF4H-MORE-HARD", "IF5-AWAY", "IF5E-AWAY-EASY", "IF5H-AWAY-MORE", "IF6-FUTTER", "IF7-LISTEN", "IF8-FOOD", "IF9-EI", "IF10-HOME"];
 export const EXPECTED_CHICK_STEPS: readonly string[] = ["I61-PSST", "I62-FLIP", "I62E-FLIP-EASY", "I62H-FLIP-HARD", "I63-EGGS", "I64-MAMA", "I65-DAYS", "I65E-DAYS-EASY", "I65H-DAYS-LEFT", "I66-FOOD", "I66E-FOOD-EASY", "I66H-FOOD-HARD", "I67-KNACK", "I68-KUEKEN", "I69-NAME", "I610-FEED", "I611-FLIGHTS", "I611E-FLIGHTS-EASY", "I611H-FLIGHTS-MORE", "I612-WATER", "I613-BOOK", "I614-END"];
 export const EXPECTED_CHICK_EYES_STEPS: readonly string[] = ["I71-PSST", "I72-RECALL", "I73-FLIP", "I73H-FLIP-HARD", "I74-HATCH", "I75-EIZAHN", "I76-EGG", "I77-MILK", "I78-COINS", "I78E-COINS-EASY", "I78H-COINS-MAMA", "I79-DAY6", "I710-DAYS", "I710E-DAYS-EASY", "I711-AUGE", "I712-BOOK", "I713-END"];
-export const ALL_ISABEL_STEP_IDS: readonly string[] = [...EXPECTED_WORKSHOP_STEPS, ...EXPECTED_GARDEN_STEPS, ...EXPECTED_HARVEST_STEPS, ...EXPECTED_BIRD_STEPS, ...EXPECTED_FOOD_STEPS, ...EXPECTED_CHICK_STEPS, ...EXPECTED_CHICK_EYES_STEPS];
+export const EXPECTED_CHICK_FEATHERS_STEPS: readonly string[] = [
+  "I81-PSST", "I81B-ZEICHEN", "I81C-BAUCH", "I81D-SCHILD", "I81E-DREIMAL", "I82-EIZAHN",
+  "I82B-FOTO", "I82C-ENG", "I82D-WERKZEUG", "I82E-LOCH", "I82F-RISS", "I82G-RAUS",
+  "I83-FRAGE", "I84-FEDERN", "I84B-KNOSPE", "I84C-BLUT", "I84D-PINSEL", "I84E-KNABBERN",
+  "I84F-STACHELIG", "I84G-WARUM", "I85-ORDNEN", "I86-ABSTAND", "I86B-MAMA", "I86C-WAHL",
+  "I86D-WARNRUF", "I86E-RIESE", "I86F-ACHTUNG", "I87-WAERME", "I87B-NACKT", "I87C-DECKE",
+  "I87D-JACKE", "I87E-LUECKEN", "I87F-ALLEIN", "I87G-WARUM", "I88-ZEHNER", "I88B-TRICK",
+  "I88C-KAESTCHEN", "I88D-EINER", "I88E-ZWANZIG", "I88F-MERKE", "I89-HOEREN", "I810A-BROT",
+  "I810B-ECKE", "I810C-MAEHEN", "I810-FUTTER", "I8T1-STILL", "I8T1-WARUM", "I8T1-TRAURIG",
+  "I8T1-FEE", "I8T1-HILFE", "I8T1-ZEICHEN", "I8T1-ZURUECK", "I8T1-WEITER", "I811A-HUNGER",
+  "I811B-SCHNELL", "I811C-KRAFT", "I811D-SCHWAMM", "I811E-MAGEN", "I811F-ZWOELF", "I811G-FUENF",
+  "I811-INSEKTEN", "I812A-DRITTE", "I812B-SCHAUT", "I812-KATZE", "I8T2-STILL", "I8T2-WARUM",
+  "I8T2-TRAURIG", "I8T2-FEE", "I8T2-ZEICHEN", "I8T2-ZURUECK", "I8T2-WEITER", "I812C-JAEGER",
+  "I812D-BALD", "I813-TAGE", "I813E-TAGE-EASY", "I814-BUCH", "I814B-ZUSTAND", "I815A-GROSS",
+  "I815B-SCHNELLER", "I815C-RICHTUNG", "I815D-BLEIBT", "I815-ENDE",
+];
+export const ALL_ISABEL_STEP_IDS: readonly string[] = [...EXPECTED_WORKSHOP_STEPS, ...EXPECTED_GARDEN_STEPS, ...EXPECTED_HARVEST_STEPS, ...EXPECTED_BIRD_STEPS, ...EXPECTED_FOOD_STEPS, ...EXPECTED_CHICK_STEPS, ...EXPECTED_CHICK_EYES_STEPS, ...EXPECTED_CHICK_FEATHERS_STEPS];
 
 /** What each of Isabel's missions must be (by visit). The generic rules below apply to all of them. */
 type WorkshopSpec = {
@@ -89,6 +107,12 @@ type WorkshopSpec = {
   factOnce?: boolean;
   /** Nov 22 (Visit 7): her chick's name is shown as text on the story scene and the end picture (no name step in this visit). */
   chickNamed?: boolean;
+  /** Nov 28 (Visit 8): the chick has a condition (Bauch, Wärme, Schutz) that follows the child's care decisions. `consequences` are the
+   *  decide steps whose two options are both valid and move the condition (unscored); `deaths` are the ones after which a sign can
+   *  be empty, so a `when.diedAt` sequence (death, Waldfee, return) must follow them. */
+  condition?: { consequences: readonly string[]; deaths: readonly string[] };
+  /** Nov 28 (Visit 8): steps with a live spoken moment (`live`): unscored, with a recorded fallback line. */
+  live?: readonly string[];
 };
 const SPECS: readonly WorkshopSpec[] = [
   { id: ISABEL_MISSION_ID, visit: "v1", steps: EXPECTED_WORKSHOP_STEPS, character: { id: "lila", name: ISABEL_COMPANION }, place: "workshop", decide: "W2-MAKE", tens: "W5-TENS", tensAgain: "W6-TENS-AGAIN", easier: ["W7-EASIER", "W6-TENS-AGAIN"], worldProp: "room", narrated: false },
@@ -98,6 +122,7 @@ const SPECS: readonly WorkshopSpec[] = [
   { id: ISABEL_FOOD_MISSION_ID, visit: "v6", steps: EXPECTED_FOOD_STEPS, character: { id: "ida", name: null }, place: "birdhouse", decide: "IF8-FOOD", tens: "IF2-WARM", tensAgain: "IF2E-WARM-EASY", easier: ["IF3E-SEEDS-EASY", "IF3-SEEDS"], worldProp: "garden", narrated: true, phrases: true, homeTask: false },
   { id: ISABEL_CHICK_MISSION_ID, visit: "v7", steps: EXPECTED_CHICK_STEPS, character: { id: "ida", name: null }, place: "birdhouse", decide: "I610-FEED", tens: "I62-FLIP", tensAgain: "I62E-FLIP-EASY", easier: ["I66E-FOOD-EASY", "I66-FOOD"], worldProp: "garden", narrated: true, phrases: true, homeTask: false, sentences: true, nameStep: "I69-NAME", care: "I610-FEED", facts: true },
   { id: ISABEL_CHICK_EYES_MISSION_ID, visit: "v8", steps: EXPECTED_CHICK_EYES_STEPS, character: { id: "ida", name: null }, place: "birdhouse", decide: "I72-RECALL", tens: "I73-FLIP", tensAgain: null, easier: ["I78E-COINS-EASY", "I78-COINS"], worldProp: "garden", narrated: true, phrases: true, homeTask: false, sentences: true, sentenceMax: { chars: 28, words: 6 }, care: ["I72-RECALL"], facts: true, questionKinds: true, factOnce: true, chickNamed: true },
+  { id: ISABEL_CHICK_FEATHERS_MISSION_ID, visit: "v9", steps: EXPECTED_CHICK_FEATHERS_STEPS, character: { id: "ida", name: null }, place: "birdhouse", decide: "I810-FUTTER", tens: "I811-INSEKTEN", tensAgain: null, easier: ["I813E-TAGE-EASY", "I813-TAGE"], worldProp: "garden", narrated: true, phrases: true, homeTask: false, sentences: true, sentenceMax: { chars: 28, words: 6 }, care: ["I82-EIZAHN", "I8T1-ZEICHEN", "I8T2-ZEICHEN"], facts: true, questionKinds: true, factOnce: true, chickNamed: true, condition: { consequences: ["I86C-WAHL", "I810-FUTTER", "I812-KATZE"], deaths: ["I810-FUTTER", "I812-KATZE"] }, live: ["I83-FRAGE"] },
 ];
 /** Nov 21: what a robin visit must never say (the draft's correction: Rotkehlchen eggs are not blue; the island's season stays open). */
 const BLUE_EGGS = /\bEier?\b[^.!?]*\bblau|\bblaue?n?\s+Eier?\b/i;
@@ -151,7 +176,10 @@ export function checkWorkshopMission(m: unknown, problems: string[], spec: Works
   if ("typingBlock" in m) problems.push(`${label}: Isabel's workshop has no typing block (no typing is asked of her)`);
   const chars = Array.isArray(m.characters) ? m.characters.filter(isRecord) : [];
   const ch = chars[0];
-  if (chars.length !== 1 || ch.id !== spec.character.id || ch.language !== "de" || !str(ch.name) || (spec.character.name !== null && ch.name !== spec.character.name)) problems.push(`${label}: exactly one character, ${spec.character.name ? `«${spec.character.name}» ` : ""}(id ${spec.character.id}), speaking German`);
+  const fairyVisit = spec.id === "MISSION-IDA-CHICK-FEATHERS";
+  const fairy = chars[1];
+  if (fairyVisit && (!fairy || fairy.id !== "waldfee" || fairy.name !== "Waldfee" || fairy.voice !== "de-female" || fairy.language !== "de")) problems.push(`${label}: the forest fairy needs her own reviewed German character`);
+  if (chars.length !== (fairyVisit ? 2 : 1) || ch?.id !== spec.character.id || ch.language !== "de" || !str(ch.name) || (spec.character.name !== null && ch.name !== spec.character.name)) problems.push(`${label}: exactly one character, ${spec.character.name ? `«${spec.character.name}» ` : ""}(id ${spec.character.id}), speaking German`);
   if (spec.narrated) {
     // I2-02: the story character is never her assistant; Old Lila is not re-cast as a gardener, teacher or narrator.
     if (ch && (ch.id === "lila" || /old\s*lila/i.test(String(ch.name)))) problems.push(`${label}: the story character must not be Old Lila (her assistant)`);
@@ -173,15 +201,22 @@ export function checkWorkshopMission(m: unknown, problems: string[], spec: Works
     if (s.version !== 1) problems.push(`${sl}: version must be 1`);
     if (FORBIDDEN_KINDS.has(String(s.kind))) problems.push(`${sl}: ${String(s.kind)} is not part of Isabel's visually led visit`);
     if (s.place !== map?.start) problems.push(`${sl}: every beat is in the ${spec.place}`);
-    if (s.character !== null && s.character !== spec.character.id) problems.push(`${sl}: only ${String(ch?.name ?? spec.character.id)} speaks`);
+    const requiredSpeaker = fairyVisit && ["I8T1-FEE", "I8T1-HILFE", "I8T2-FEE"].includes(String(s.id)) ? "waldfee" : spec.character.id;
+    if (s.character !== null && s.character !== requiredSpeaker) problems.push(`${sl}: only ${String(ch?.name ?? spec.character.id)} speaks`);
     if (!Array.isArray(s.requires) || s.requires.some((r) => !ids.includes(String(r)))) problems.push(`${sl}: requires must name steps of this mission`);
     if (typeof s.required !== "boolean" || !str(s.title) || !str(s.objective)) problems.push(`${sl}: title, objective and required flag required`);
+    const expectsLive = spec.live?.includes(String(s.id)) === true;
+    if (expectsLive || s.live !== undefined) {
+      const live = isRecord(s.live) ? s.live : null;
+      const fb = live && Array.isArray(live.fallback) ? live.fallback : [];
+      if (!expectsLive || s.kind !== "story" || s.character !== "ida" || live?.topic !== "why-chick-cannot-fly-yet" || live.maxTurns !== 3 || fb.length !== 1 || !isRecord(fb[0]) || fb[0].speaker !== "ida" || fb[0].language !== "de" || !str(fb[0].text) || String(fb[0].text).length > MAX_LINE_CHARS) problems.push(`${sl}: bounded Ida conversation with one recorded fallback required`);
+    }
     const intro = Array.isArray(s.intro) ? s.intro : [];
     if (intro.length < 1 || intro.length > MAX_LINES) problems.push(`${sl}: one or two short instruction lines`);
     for (const line of linesOf(s)) {
       if (line.language !== "de" || !str(line.text)) problems.push(`${sl}: lines are German`);
       else if (String(line.text).length > MAX_LINE_CHARS) problems.push(`${sl}: a line is longer than ${MAX_LINE_CHARS} characters (short instructions)`);
-      if (spec.narrated && line.speaker !== spec.character.id) problems.push(`${sl}: every line is spoken by ${spec.character.id}`);
+      if (spec.narrated && line.speaker !== requiredSpeaker) problems.push(`${sl}: every line is spoken by ${spec.character.id}`);
       if (spec.narrated && /ß/.test(String(line.text))) problems.push(`${sl}: Swiss standard orthography (ss, never ß)`);
       if (/[{}]/.test(String(line.text))) problems.push(`${sl}: every line is recorded, so it never carries a placeholder`);
       if (HOME_CLAIM.test(String(line.text))) problems.push(`${sl}: a line asserts what the family's home is built of`);
@@ -289,6 +324,12 @@ export function checkWorkshopMission(m: unknown, problems: string[], spec: Works
       } else if ((Array.isArray(spec.care) ? spec.care : [spec.care]).includes(String(s.id))) {
         // Nov 21: a care decision with consequences — exactly one right option; each wrong one explains why (spoken), she picks again.
         if (opts.length < 3 || opts.filter((o) => o.viable === true).length !== 1 || d?.singleViable !== true || !isRecord(d?.care) || !picture((d!.care as Record<string, unknown>).picture) || opts.some((o) => !picture(o.picture) || !str(o.feedback) || String(o.feedback).length > MAX_LINE_CHARS || /ß/.test(String(o.feedback)))) problems.push(`${sl}: a care decision has at least three pictured options, exactly one right, and a short explanation for each`);
+      } else if (spec.condition?.consequences.includes(String(s.id))) {
+        // A consequence decision: two pictured ways to act, both allowed, neither scored. Each one
+        // changes the chick's condition and is followed by what happens next, shown and told.
+        const told = (o: Record<string, unknown>) => Array.isArray(o.after) && o.after.length > 0 && o.after.every((l) => isRecord(l) && str(l.text) && String(l.text).length <= MAX_LINE_CHARS && !String(l.text).includes("ß"));
+        const moves = (o: Record<string, unknown>) => isRecord(o.effect) && Object.keys(o.effect).length > 0 && Object.entries(o.effect).every(([k, v]) => ["bauch", "waerme", "schutz"].includes(k) && (v === 1 || v === -1));
+        if (d?.consequence !== true || opts.length !== 2 || opts.some((o) => !str(o.id) || !str(o.label) || !picture(o.picture) || !picture(o.afterPicture) || !moves(o) || !told(o))) problems.push(`${sl}: a consequence decision has two pictured options, each with its effect and what happens next`);
       } else if (opts.length < 3 || opts.some((o) => o.viable !== true || !picture(o.picture) || !str(o.feedback))) problems.push(`${sl}: at least three pictured, equally valid things to make`);
       if (d && "name" in d && spec.nameStep !== s.id) problems.push(`${sl}: only the name step asks for a name`);
       // Every option feedback is a recorded line: never a placeholder (a child's own name is never spoken).
@@ -311,7 +352,11 @@ export function checkWorkshopMission(m: unknown, problems: string[], spec: Works
     } else if (s.ending !== undefined) problems.push(`${sl}: ending lines belong to a narrated mission's tasks`);
     if (s.when !== undefined) {
       const w = isRecord(s.when) ? s.when : null;
-      if (!w || !(w.unlessEvidence === "independent" || (w.ifEvidence === "independent" && isRecord(s.adaptive) && s.adaptive.level === "harder")) || !byId.has(String(w.step))) problems.push(`${sl}: when names an earlier step of this mission`);
+      // A step can also depend on the chick's condition: shown only after it died at a named
+      // decision, or only while one of its three values is low.
+      const died = !!w && w.diedAt !== undefined && !!spec.condition?.deaths.includes(String(w.diedAt)) && byId.has(String(w.diedAt));
+      const low = !!w && w.condition === "low" && !!spec.condition;
+      if (!died && !low && (!w || !(w.unlessEvidence === "independent" || (w.ifEvidence === "independent" && isRecord(s.adaptive) && s.adaptive.level === "harder")) || !byId.has(String(w.step)))) problems.push(`${sl}: when names an earlier step of this mission`);
     }
   }
   const tens = byId.get(spec.tens);
@@ -351,7 +396,7 @@ export function checkWorkshopMission(m: unknown, problems: string[], spec: Works
     for (const st of steps) {
       for (const l of linesOf(st)) texts.push(String(l.text));
       if (isRecord(st.text)) texts.push(String(st.text.body));
-      if (isRecord(st.decide)) for (const o of Array.isArray(st.decide.options) ? st.decide.options.filter(isRecord) : []) texts.push(String(o.feedback));
+      if (isRecord(st.decide)) for (const o of Array.isArray(st.decide.options) ? st.decide.options.filter(isRecord) : []) { if (typeof o.feedback === "string") texts.push(o.feedback); for (const a of Array.isArray(o.after) ? o.after.filter(isRecord) : []) texts.push(String(a.text)); }
       if (str(st.givenLine)) texts.push(String(st.givenLine));
       for (const p of isRecord(st.solve) && Array.isArray(st.solve.parts) ? st.solve.parts.filter(isRecord) : []) texts.push(String(p.question), String(p.recheck), String(p.teach));
     }
@@ -410,7 +455,7 @@ export function spokenUnits(m: Record<string, unknown>): SpokenUnit[] {
       text(`${id}/letters`, st.letters.spoken);
       text(`${id}/letters`, st.letters.teach);
     }
-    if (isRecord(st.decide)) for (const o of Array.isArray(st.decide.options) ? st.decide.options.filter(isRecord) : []) text(`${id}/${String(o.id)}`, o.feedback);
+    if (isRecord(st.decide)) for (const o of Array.isArray(st.decide.options) ? st.decide.options.filter(isRecord) : []) { if (o.feedback !== undefined) text(`${id}/${String(o.id)}`, o.feedback); }
     for (const q of Array.isArray(st.questions) ? st.questions.filter(isRecord) : []) {
       text(`${id}/${String(q.id)}`, q.prompt);
       text(`${id}/${String(q.id)}/retry`, q.retryHint);

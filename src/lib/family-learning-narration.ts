@@ -37,7 +37,7 @@ export type NarrationLine = {
   /** Catalogue only: ids of the DISPLAYED source lines this recording speaks for, when the spoken text is a reviewed variant (`SPOKEN_VARIANTS`). */
   sources?: string[];
   /** Served catalogue only (Nov 18): the line keeps its slot's PREVIOUS voice (finished visits, chess); see `resolveLineVoice`. */
-  voice?: "previous";
+  voice?: "previous" | "waldfee";
 };
 /** One screen's narration: `key` changes exactly when something new should be said (a new beat, a new answer, a new hint). */
 /** `feedback` (Nov 22): the lines answer what the child just did (a right/wrong answer, a hint, an explanation after a miss) — the
@@ -143,7 +143,9 @@ export function missionNarration(mission: MissionView, seenParts: readonly strin
   let feedback = finished;
   switch (a.kind) {
     case "story":
-      out = lines(finished ? a.done.map((l) => l.text) : a.intro.map((l) => l.text));
+      // An unavailable mic must never be announced. Give the family time to answer the opening
+      // question; the deliberate second tap hears Ida’s explanation without pretending she listened.
+      out = lines(finished ? [...(a.idaFallback ? [a.idaFallback] : []), ...a.done.map((l) => l.text)] : (a.idaFallback ? a.intro.slice(0, 1) : a.intro).map((l) => l.text));
       break;
     case "outcome":
       out = finished ? lines(a.done.map((l) => l.text)) : lines([...a.intro.map((l) => l.text), a.recap, a.ending?.success, a.ending?.next]);
@@ -241,7 +243,7 @@ export function missionNarration(mission: MissionView, seenParts: readonly strin
  */
 export function bubbleLine(a: MissionActiveView | null | undefined, seenParts: readonly string[] = []): string | null {
   if (!a) return null;
-  if (a.status !== "active") return a.done[0]?.text ?? null;
+  if (a.status !== "active") return a.idaFallback ?? a.done[0]?.text ?? null;
   const sv = a.kind === "solve" ? a.solve : null;
   if (sv && sv.parts.length > 1) {
     const resolved = sv.parts.filter((p) => p.status !== "open");
@@ -321,7 +323,11 @@ export function narrationCatalog(content: LearningContent): NarrationLine[] {
     for (const s of m.steps) {
       where = s.id;
       for (const l of [...(s.intro ?? []), ...(s.done ?? []), ...Object.values(s.doneBy ?? {}).flat()]) add(l?.text);
-      for (const o of s.decide?.options ?? []) add(o.feedback);
+      for (const l of s.live?.fallback ?? []) add(l.text);
+      for (const o of s.decide?.options ?? []) {
+        add(o.feedback);
+        for (const a of o.after ?? []) add(a.text);
+      }
       for (const p of s.solve?.parts ?? []) {
         add(p.question);
         add(p.recheck);

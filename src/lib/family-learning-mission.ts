@@ -59,7 +59,7 @@ import { alignedLessonMetrics, TYPING_METRIC_VERSION, type AlignedLineMetrics } 
 import { typingErrors, type TypingError, feedbackOf, updateSpacingFocus } from "./family-learning-feedback.ts";
 import { characterGender } from "./family-voice-registry.ts";
 import { assessSpacing, flagSpacing, markSpacing, evaluateRevision, type SpacingFlag } from "./family-learning-writing.ts";
-import type { MissionPart, MissionHint, MissionLine, MissionDiagram, MissionGrid, MissionDecide, MissionCounters } from "./family-learning-mission-spec.ts";
+import type { MissionPart, MissionHint, MissionLine, MissionDiagram, MissionGrid, MissionDecide, MissionCounters, MissionEffect } from "./family-learning-mission-spec.ts";
 import { validateTutorOutcome, type TutorDispatch, type TutorOutcomeRecord } from "./family-learning-tutor-outcome.ts";
 import { receiptOrigin, type ReceiptInput, type ReplyOrigin } from "./family-learning-trust.ts";
 import type { NoktMode } from "./family-learning-nokt.ts";
@@ -468,6 +468,10 @@ export const NEUTRAL_DONE_LINES: Record<"practiced" | "practiced-wrong" | "taugh
  */
 export function doneLinesFor(step: MissionStep, r: MissionStepRun | undefined): MissionLine[] {
   if (!r || r.status === "active") return [];
+  if (step.decide?.consequence && r.status === "done") {
+    const pick = [...r.attempts].reverse().find((a) => a.choice)?.choice;
+    return step.decide.options.find((o) => o.id === pick)?.after ?? step.done;
+  }
   if (r.status === "done") {
     if (r.outcome === "independent") return step.doneBy?.independent ?? step.done;
     if (r.outcome === "supported") return step.doneBy?.supported ?? step.done;
@@ -535,6 +539,32 @@ export function editDistance(a: string, b: string): number {
 }
 
 /** Status of every step, derived from the run and the reviewed dependencies. */
+// Visit 8 (Isabel): the creature's condition is derived from the care choices, never stored in the run.
+// Bauch, Wärme and Schutz start at 2 and stay within 0-3. A value at 0 means the creature died at that
+// choice; the Waldfee then brings her back with every value at 1. `upTo` stops before that step.
+export type MissionCondition = { bauch: number; waerme: number; schutz: number; lowest: number; low: boolean; diedAt: string[] };
+export function missionCondition(def: MissionDef, run: MissionRun | null, upTo?: string): MissionCondition {
+  const c: Required<MissionEffect> = { bauch: 2, waerme: 2, schutz: 2 };
+  const diedAt: string[] = [];
+  const clamp = (n: number) => Math.max(0, Math.min(3, n));
+  for (const step of def.steps) {
+    if (upTo && step.id === upTo) break;
+    if (!step.decide?.consequence) continue;
+    const picked = run?.facts[`${step.id}:choice`]?.value;
+    const effect = picked ? step.decide.options.find((o) => o.id === picked)?.effect : undefined;
+    if (!effect) continue;
+    c.bauch = clamp(c.bauch + (effect.bauch ?? 0));
+    c.waerme = clamp(c.waerme + (effect.waerme ?? 0));
+    c.schutz = clamp(c.schutz + (effect.schutz ?? 0));
+    if (Math.min(c.bauch, c.waerme, c.schutz) === 0) {
+      diedAt.push(step.id);
+      c.bauch = c.waerme = c.schutz = 1;
+    }
+  }
+  const lowest = Math.min(c.bauch, c.waerme, c.schutz);
+  return { ...c, lowest, low: lowest <= 1, diedAt };
+}
+
 export function stepStatuses(def: MissionDef, run: MissionRun | null): Record<string, MissionStepStatus> {
   const out: Record<string, MissionStepStatus> = {};
   const resolve = (id: string, seen: Set<string>): MissionStepStatus => {
@@ -544,7 +574,16 @@ export function stepStatuses(def: MissionDef, run: MissionRun | null): Record<st
     const step = stepDef(def, id);
     const r = run?.steps[id];
     if (r && r.status !== "active") return (out[id] = r.status);
-    if (step.when) {
+    if (step.when && "diedAt" in step.when) {
+      // A death sequence: only on the path where the creature died at that choice.
+      const ref = resolve(step.when.diedAt, seen);
+      if (!RESOLVED.includes(ref)) return (out[id] = "locked");
+      if (!missionCondition(def, run).diedAt.includes(step.when.diedAt)) return (out[id] = "not-needed");
+    } else if (step.when && "condition" in step.when) {
+      // A warning page: only when the condition is low at this point of the visit.
+      if (!step.requires.every((req) => RESOLVED.includes(resolve(req, seen)))) return (out[id] = "locked");
+      if (!missionCondition(def, run, id).low) return (out[id] = "not-needed");
+    } else if (step.when) {
       const ref = resolve(step.when.step, seen);
       const refRun = run?.steps[step.when.step];
       if (!RESOLVED.includes(ref)) return (out[id] = "locked");
@@ -1722,6 +1761,15 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       if (r.status !== "active") throw new MissionOpError("not-allowed", "the plan is chosen");
       const option = step.decide.options.find((o) => o.id === action.option);
       if (!option) throw new MissionOpError("invalid", "unknown option");
+      if (step.decide.consequence) {
+        // A care choice with consequences: both options are allowed, nothing is scored, the condition changes.
+        const free: MissionAttempt = { no: r.attempts.length + 1, at: env.nowIso, raw: option.label, choice: option.id, correct: null, evidence: "unscored", support: [], modality: "pick", kind: "answer" };
+        r.attempts.push(free);
+        run.facts[`${step.id}:choice`] = { value: option.id, label: option.label, source: "answered", at: env.nowIso };
+        finishStep(state, run, def, step, r, "done", "unscored", env);
+        result = { viable: true, option: option.id, condition: missionCondition(def, run) };
+        break;
+      }
       // Nov 8 arcs: his own word instead of a preset. Sanitized on the server; an unusable name is refused and he can try again.
       const ownName = option.own ? sanitizeStoryName(action.name) : null;
       if (option.own && !ownName) throw new MissionOpError("invalid", "a name is 2 to 12 letters");
@@ -1731,7 +1779,7 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       // A viable plan is a legitimate choice — the preference itself is never scored. What IS observed: whether the chosen plan
       // keeps the stated rule (first pick, without the feedback of an earlier non-viable pick → independent).
       const evidence: EvidenceCategory = !option.viable ? "incorrect" : prior === 0 ? "independent" : "supported";
-      const attempt: MissionAttempt = { no: prior + 1, at: env.nowIso, raw: ownName ?? option.label, choice: option.id, correct: option.viable, evidence, support: prior ? ["feedback"] : [], modality: ownName ? "typed" : "pick", kind: "answer" };
+      const attempt: MissionAttempt = { no: prior + 1, at: env.nowIso, raw: ownName ?? option.label, choice: option.id, correct: option.viable === true, evidence, support: prior ? ["feedback"] : [], modality: ownName ? "typed" : "pick", kind: "answer" };
       r.attempts.push(attempt);
       attemptRow(records, env, def, step, attempt, "de");
       if (option.viable) {
@@ -1739,7 +1787,7 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
         if (step.decide.storyKey) state.story = { ...(state.story ?? {}), [step.decide.storyKey]: { value: ownName ?? option.word ?? option.label, optionId: option.id, kind: ownName ? "own" : "preset", visit: env.visit, at: env.nowIso } };
         finishStep(state, run, def, step, r, "done", evidence, env);
       } else r.phase = "clarified";
-      result = { viable: option.viable, option: option.id };
+      result = { viable: option.viable === true, option: option.id };
       break;
     }
     case "write": {
@@ -2061,6 +2109,10 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       // A conditional step that is still locked blocks only while its condition is undecided.
       const blocking = open.filter((s) => s.required || st[s.id] === "available" || st[s.id] === "active");
       if (blocking.length) throw new MissionOpError("not-allowed", `still open: ${blocking.map((s) => s.id).join(", ")}`);
+      if (def.id === "MISSION-IDA-CHICK-FEATHERS") {
+        const { bauch, waerme, schutz } = missionCondition(def, run);
+        state.story = { ...state.story, chickCondition: { bauch, waerme, schutz } };
+      }
       run.finishedAt = env.nowIso;
       run.active = null;
       finished = true;
@@ -2212,9 +2264,15 @@ export type MissionActiveView = {
   book?: { page: number; previous?: { page: number; text: string; picture: string } } | null;
   /** Nov 21: her chick's name, shown as TEXT only (end picture, growth book) — never in a spoken line. */
   storyName?: string | null;
+  /** Nov 29 (Isabel Visit 8): the creature's condition so far (Bauch, Wärme, Schutz, 0–3), derived from her care
+   * choices. Only set in a mission that has care choices with consequences; shown as symbols, never spoken. */
+  condition?: MissionCondition | null;
+  conditionName?: string | null;
+  /** Reviewed explanation if this page has no available live speaker. Never represents a live response. */
+  idaFallback?: string;
 };
 
-export type DecideView = { prompt: string; rule: string; options: { id: string; label: string; grid: MissionGrid | null; picture?: string | null; own?: boolean }[]; wrongPicks: number; noktAfterWrong: number | null; picked: { id: string; viable: boolean; feedback: string }[]; chosen: string | null; reflect: string | null; /** Nov 21: the name step (tap a picture, write a name). */ name?: { pick: number; picture: string; max: number } | null; /** Nov 21: a care decision (a wrong pick turns the animal away). */ care?: { picture: string } | null };
+export type DecideView = { prompt: string; rule: string; options: { id: string; label: string; grid: MissionGrid | null; picture?: string | null; own?: boolean }[]; wrongPicks: number; noktAfterWrong: number | null; picked: { id: string; viable: boolean; feedback: string }[]; chosen: string | null; reflect: string | null; /** Nov 21: the name step (tap a picture, write a name). */ name?: { pick: number; picture: string; max: number } | null; /** Nov 21: a care decision (a wrong pick turns the animal away). */ care?: { picture: string } | null; consequence?: boolean; afterPicture?: string | null };
 
 export type SolvePartView = {
   id: string;
@@ -2516,18 +2574,19 @@ function writeView(step: MissionStep, r: MissionStepRun): WriteView {
 
 function decideView(d: MissionDecide, r: MissionStepRun): DecideView {
   const picked = r.attempts.filter((a) => a.choice).map((a) => d.options.find((o) => o.id === a.choice)!).filter(Boolean);
-  const chosen = picked.find((o) => o.viable) ?? null;
+  const chosen = picked.find((o) => o.viable || d.consequence) ?? null;
   return {
     prompt: d.prompt,
-    rule: d.rule,
+    rule: d.rule ?? "",
     options: d.options.map((o) => ({ id: o.id, label: o.label, grid: o.grid ?? null, ...(o.picture ? { picture: o.picture } : {}), ...(o.own ? { own: true } : {}) })),
-    picked: picked.map((o) => ({ id: o.id, viable: o.viable, feedback: o.feedback })),
+    picked: picked.map((o) => ({ id: o.id, viable: o.viable === true || d.consequence === true, feedback: o.feedback ?? "" })),
     chosen: chosen?.id ?? null,
-    wrongPicks: picked.filter((o) => !o.viable).length,
+    wrongPicks: d.consequence ? 0 : picked.filter((o) => !o.viable).length,
     noktAfterWrong: d.noktAfterWrong ?? null,
     reflect: chosen ? d.reflect?.prompt ?? null : null,
     ...(d.name ? { name: d.name } : {}),
     ...(d.care ? { care: d.care } : {}),
+    ...(d.consequence ? { consequence: true, afterPicture: chosen?.afterPicture ?? null } : {}),
   };
 }
 
@@ -2547,7 +2606,9 @@ export function visibleWorld(def: MissionDef, run: MissionRun | null, statuses: 
     const r = run?.steps[w.choice.step];
     const step = def.steps.find((s) => s.id === w.choice!.step);
     const pick = r?.attempts.find((a) => a.choice && step?.decide?.options.find((o) => o.id === a.choice)?.viable);
-    return pick?.choice === w.choice.option;
+    // Content v8 (Isabel): a consequence decide has no «viable» option — her choice is the recorded «:choice» fact.
+    const free = step?.decide?.consequence ? run?.facts[`${w.choice.step}:choice`]?.value : undefined;
+    return (pick?.choice ?? free) === w.choice.option;
   });
 }
 
@@ -2591,7 +2652,8 @@ export function chosenOption(def: MissionDef, run: MissionRun, decideStep: strin
   const r = run.steps[decideStep];
   if (!step?.decide || !r) return null;
   const picked = [...r.attempts].reverse().find((a) => a.choice && step.decide!.options.some((o) => o.id === a.choice && o.viable));
-  const o = picked ? step.decide.options.find((x) => x.id === picked.choice)! : null;
+  const free = step.decide.consequence ? run.facts[`${decideStep}:choice`]?.value : undefined;
+  const o = picked ? step.decide.options.find((x) => x.id === picked.choice)! : free ? step.decide.options.find((x) => x.id === free) ?? null : null;
   // The room caption comes from the reviewed world change of that choice («Im Zimmer: ein Stuhl»), else the option label.
   const w = o ? def.world.find((x) => x.choice?.step === decideStep && x.choice.option === o.id) : undefined;
   const room = o ? w?.label ?? o.label : null;
@@ -2626,6 +2688,7 @@ export function storyPicture(picture: string | null, story: { roofColor?: { opti
 
 function workshopActive(def: MissionDef, run: MissionRun, step: MissionStep, r: MissionStepRun, story?: MissionState["story"]): Partial<MissionActiveView> {
   const out: Partial<MissionActiveView> = {};
+  if (step.live) out.idaFallback = step.live.fallback[0]?.text;
   if (step.givenLine) out.givenLine = step.givenLine;
   if (step.kind === "read" && step.letters) {
     const shown = r.support.some((x) => x.kind === "letters");
@@ -2645,6 +2708,10 @@ function workshopActive(def: MissionDef, run: MissionRun, step: MissionStep, r: 
   if (step.book) out.book = step.book;
   // Nov 21: her chick's name as text (growth book page, end picture; Nov 22: a story scene) — the stored story choice, never a recorded line.
   if (step.storyName || step.book) out.storyName = story?.chickName?.value ?? null;
+  if (def.steps.some((s) => s.decide?.consequence)) {
+    out.condition = missionCondition(def, run);
+    out.conditionName = story?.chickName?.value ?? null;
+  }
   return out;
 }
 
@@ -2849,7 +2916,16 @@ export function missionReport(state: MissionState, content: LearningContent, vis
     const raws = r.attempts.map((a) => `${a.questionId ? `${a.questionId}: ` : ""}„${a.raw}“${a.correct === true ? " ✓" : a.correct === false ? " ✗" : " ?"}${a.analysis?.kind === "spelling" ? ` (verstanden: ${a.analysis.corrections.map((c) => `${c.given}→${c.meant}`).join(", ")})` : ""}${a.kind === "practice" ? " [nach gezeigter Antwort]" : a.kind === "hint-check" ? " [Frage im Hinweis]" : ""}${a.hintsBefore?.length && a.kind === "answer" ? ` [nach ${a.hintsBefore.join(", ")}]` : ""}`);
     whatHappened.push(`${step.id} ${step.title}: ${STATUS_DE[st[step.id]] ?? st[step.id]}${r.outcome ? ` (${r.outcome})` : ""}${raws.length ? ` — Versuche: ${raws.join("; ")}` : ""}${r.support.length ? ` — Hilfe: ${supportKinds(r).join(", ")}` : ""}${step.kind === "listen" ? ` — abgespielt: ${r.plays}×, davon mit gemeldetem Abspiel-Ende ${r.completedPlays ?? 0}×, ohne Abspiel-Ende ${r.playFailures ?? 0}× (Gerätemeldung, kein Nachweis, dass es zu hören war)` : ""}.`);
   }
-  for (const step of def.steps) if (st[step.id] === "not-needed") whatHappened.push(`${step.id} ${step.title}: nicht nötig (die erste Bitte war ohne Hilfe richtig).`);
+  if (def.id === "MISSION-IDA-CHICK-FEATHERS") {
+    const choices = def.steps.filter(s => s.decide?.consequence).flatMap(s => {
+      const picked = run.facts[`${s.id}:choice`]?.value;
+      const option = s.decide?.options.find(o => o.id === picked);
+      return option ? [option.label] : [];
+    });
+    const c = missionCondition(def, run);
+    if (choices.length) whatHappened.push(`Care choices (unscored): ${choices.join("; ")}. ${run.finishedAt ? "Final" : "Current"} condition: food ${c.bauch}/3, warmth ${c.waerme}/3, safety ${c.schutz}/3. Fairy recoveries: ${c.diedAt.length}.`);
+  }
+  for (const step of def.steps) if (st[step.id] === "not-needed" && step.when && ("condition" in step.when || "diedAt" in step.when)) continue; else if (st[step.id] === "not-needed") whatHappened.push(`${step.id} ${step.title}: nicht nötig (die erste Bitte war ohne Hilfe richtig).`);
   const typing = run.typing ? typingSummary(run.typing) : null;
   if (run.typing) {
     whatHappened.push(run.typing.unavailable ? `Tippblock: nicht möglich (${run.typing.unavailable}) — offen, keine Gutschrift.` : `Tippblock: ${typing!.attempted}/${typing!.planned} Übungen${typing!.extra ? " + Extra" : ""}; aktive Tippzeit ${typing!.activeSeconds} s, Pausen zwischen Tasten ${typing!.idleSeconds} s, Gesamtzeit inkl. Lesen/Menüs ${typing!.wallSeconds ?? "—"} s; Genauigkeit ${typing!.accuracy === null ? "—" : Math.round(typing!.accuracy * 100) + " %"}; Tempo-Basis ${typing!.paceBasis} (${typing!.paceCps} Zeichen/s); Selbsteinschätzung ${run.typing.comfort === undefined ? "nicht gefragt" : run.typing.comfort ?? "nicht gesagt"}. Genauigkeit des Texts, keine Aussage über Fingertechnik.`);
