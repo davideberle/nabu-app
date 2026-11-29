@@ -68,7 +68,7 @@ export type ChildSpeechPlayer = {
   /** Call from a user tap. Idempotent; never throws. */
   unlock: () => void;
   /** Fetches and plays the reply in the child's voice. See contract above. */
-  speak: (params: { childId: string; text: string; rate?: number; language?: "de" | "en" | "es"; speaker?: "child" | "nokt" | "character" }) => Promise<SpeakResult>;
+  speak: (params: { childId: string; text: string; rate?: number; language?: "de" | "en" | "es"; ida?:{token:string;page:string;history:unknown[]}; slot?: "de-female"; speaker?: "child" | "nokt" | "character" }) => Promise<SpeakResult>;
   /** Stops playback and invalidates any in-flight speech. */
   cancel: () => void;
 };
@@ -166,7 +166,7 @@ export function createChildSpeechPlayer(
     }
   }
 
-  async function speak(params: { childId: string; text: string; rate?: number; language?: "de" | "en" | "es"; speaker?: "child" | "nokt" | "character" }): Promise<SpeakResult> {
+  async function speak(params: { childId: string; text: string; rate?: number; language?: "de" | "en" | "es"; ida?:{token:string;page:string;history:unknown[]}; slot?: "de-female"; speaker?: "child" | "nokt" | "character" }): Promise<SpeakResult> {
     // Supersede whatever was speaking; that promise resolves "cancelled".
     cancel();
     const mySeq = seq;
@@ -180,11 +180,11 @@ export function createChildSpeechPlayer(
 
     let blob: Blob;
     try {
-      const response = await doFetch(CHILD_TTS_PATH, {
+      const response = await doFetch(params.ida ? "/api/family/learning/ida/turn" : CHILD_TTS_PATH, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(params.ida ? {Authorization:`Bearer ${params.ida.token}`} : {}) },
         // Language/speaker only when the caller names them: earlier callers send exactly the earlier body.
-        body: JSON.stringify({ childId: params.childId, text: params.text, ...(params.language ? { language: params.language } : {}), ...(params.speaker ? { speaker: params.speaker } : {}) }),
+        body: JSON.stringify(params.ida ? {mode:"voice",page:params.ida.page,history:params.ida.history} : { childId: params.childId, text: params.text, ...(params.slot ? { slot: params.slot } : {}), ...(params.language ? { language: params.language } : {}), ...(params.speaker ? { speaker: params.speaker } : {}) }),
         cache: "no-store",
         signal: controller.signal,
       });

@@ -724,6 +724,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
         // Isabel Visit 1: Old Lila's workshop — one short instruction and one picture answer at a time; no Nokt, no microphone.
         <div className="mt-3" data-testid="mission-stage" data-presentation="workshop">
           <WorkshopScene
+            adultToken={child === "isabel" ? learning.peekSession()?.token : undefined}
             child={child}
             mission={view.mission}
             busy={busy}

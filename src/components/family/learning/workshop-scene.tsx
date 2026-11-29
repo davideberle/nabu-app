@@ -20,6 +20,7 @@
 // replay/stop control instead of a speech button per line. The listening sentence stays the task's own explicit, recorded play.
 // ---------------------------------------------------------------------------
 
+import { IdaAdult } from "./ida-adult";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/components/ui/nabu";
 import type { MissionActiveView, MissionView } from "@/lib/family-learning-mission";
@@ -64,7 +65,7 @@ function PhotoCredit({ id }: { id: string }) {
   );
 }
 
-export type WorkshopSceneProps = { child: ChildId; mission: MissionView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; /** Isabel Visit 2: the page's narration player (required for a narrated mission). */ narrator?: NarrationPlayer | null };
+export type WorkshopSceneProps = { adultToken?:string; child: ChildId; mission: MissionView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; /** Isabel Visit 2: the page's narration player (required for a narrated mission). */ narrator?: NarrationPlayer | null };
 
 /** Nov 29 (Isabel Visit 8): the chick's condition, always visible while a mission has care
  * decisions. Three values 0–3 (Bauch, Wärme, Schutz); the small picture follows the lowest one.
@@ -479,7 +480,7 @@ function CraftTask({ child, speech, active, busy, act, onDone }: { child: ChildI
 // Isabel Visit 2 — the narrated scene (one replay/stop control; the story character is the mission's own, never Old Lila)
 // ---------------------------------------------------------------------------------------------------------------------
 
-function NarratedWorkshopScene({ child, mission, busy, act, telemetry, narrator }: WorkshopSceneProps & { narrator: NarrationPlayer }) {
+function NarratedWorkshopScene({ adultToken, speech, child, mission, busy, act, telemetry, narrator }: WorkshopSceneProps & { narrator: NarrationPlayer }) {
   const active = mission.active;
   const beat = mission.beat ?? { index: 1, count: mission.steps.length, next: null };
   const who = (mission.characters.find(c => c.id === active?.character) ?? mission.characters[0])?.name ?? "";
@@ -557,7 +558,7 @@ function NarratedWorkshopScene({ child, mission, busy, act, telemetry, narrator 
             <span key={i} aria-hidden className={i + 1 === beat.index ? "h-3 w-7 rounded-full" : "h-3 w-3 rounded-full"} style={{ background: i + 1 < beat.index ? "#6f8f5a" : i + 1 === beat.index ? "#e0a020" : "#dcd3c2" }} />
           ))}
         </h2>
-        {active?.idaFallback && active.status === "active" ? <p className="mb-3 text-sm" data-testid="ida-recorded-pause">Überlegt zusammen. Wenn ihr bereit seid, tippt auf «Weiter» für Idas Erklärung. Das Mikrofon bleibt aus.</p> : null}
+        {active?.idaFallback && active.status === "active" ? adultToken ? <IdaAdult token={adultToken} speech={speech} disabled={busy||narration.speaking}/> : <p className="mb-3 text-sm" data-testid="ida-recorded-pause">Überlegt zusammen. Wenn ihr bereit seid, tippt auf «Weiter» für Idas Erklärung. Das Mikrofon bleibt aus.</p> : null}
         {active?.condition ? <ConditionRow condition={active.condition} name={active.conditionName ?? null} /> : null}
         {active ? (
           <NarratedTask child={child} mission={mission} active={active} busy={busy} act={act} narrator={narrator} telemetry={telemetry} onNext={() => void next()} onSeen={setSeenParts} speaking={narration.speaking} locked={locked} />
