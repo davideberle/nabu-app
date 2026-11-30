@@ -15,6 +15,7 @@ import { describe, it } from "node:test";
 import { classifyPlannerRole, isMainSlotEligible } from "./planner-roles.ts";
 import { isDinnerWorthy } from "./meals-core.ts";
 import type { Recipe } from "./recipes.ts";
+import { toShelfCandidate } from "./planner-preparation.ts";
 import {
   extractRecipeFromHtml,
   extractFoobyRecipe,
@@ -406,4 +407,37 @@ describe("FOOBY fallback extractor", () => {
     })};</script>`;
     equal(extractFooby(thin, FIXTURE_URL, foobySource()), null);
   });
+});
+
+
+it("keeps W49 starters and shellfish sides out of the main shelf", () => {
+  for (const [id, category] of [
+    ["stuffed-portobello-with-melting-taleggio", "starter"],
+    ["stir-fried-cockles-with-chinese-chives", "side"],
+  ]) {
+    const recipe: Recipe = JSON.parse(readFileSync(join(__dirname, "../data/recipes", `${id}.json`), "utf8"));
+    const role = classifyPlannerRole(recipe);
+    equal(role.category, category);
+    equal(role.mainEligible, false);
+    equal(role.pairingEligible, true);
+  }
+  const soup = JSON.parse(readFileSync(join(__dirname, "../data/recipes/spicy-chickpea-and-bulgur-soup.json"), "utf8"));
+  equal(soup.image, null);
+});
+
+it("shows a written accompaniment without relabeling a fish main as light", () => {
+  const note = "Serve with jasmine rice and lime-dressed cucumber";
+  const recipe: Recipe = {
+    id: "trout-with-lemongrass", name: "Trout with lemongrass", servings: "4",
+    category: { dish_type: ["main"], chapter: "", meal_role: "main" },
+    ingredients: ["Whole trout", "Lemongrass", "Lime", "Coconut milk", "Garlic", "Ginger"].map((item) => ({ item, amount: "1" })),
+    method: ["Brush the trout with lemongrass, lime, garlic and ginger, then bake until cooked through.", "Serve with the coconut sauce."],
+    plannerServeWith: note,
+  };
+  const role = classifyPlannerRole(recipe);
+  equal(role.role, "main");
+  equal(role.completion, note);
+  const candidate = toShelfCandidate(recipe, { origin: "web", discovery: "editorial" }, new Date("2026-12-01"));
+  equal(candidate.display?.makeItDinner, note);
+  equal(candidate.display?.lightMeal, false);
 });

@@ -3,8 +3,8 @@
   "generatedAt": "2026-11-10T17:33:50.786848Z",
   "sourceCommit": "8dda9d9a865094efc74b564d20cda21b51d634b7",
   "recipeCount": 3493,
-  "referencedImageCount": 1913,
-  "totalBytes": 1142009223,
+  "referencedImageCount": 1912,
+  "totalBytes": 1141913147,
   "blobPrefix": "cookbook/recipes/",
   "entries": [
     {
@@ -15736,16 +15736,6 @@
       "contentType": "image/jpeg",
       "url": "https://urojrh970lh6rial.public.blob.vercel-storage.com/cookbook/recipes/spicy-chicken-salad-with-raw-vegetables.jpg",
       "etag": "\"59a82ec570c7b1edae9a32ffcedded9b\""
-    },
-    {
-      "sourceRef": "/recipes/spicy-chickpea-and-bulgur-soup.jpg",
-      "sourcePath": "recipes/spicy-chickpea-and-bulgur-soup.jpg",
-      "pathname": "cookbook/recipes/spicy-chickpea-and-bulgur-soup.jpg",
-      "size": 96076,
-      "sha256": "5a50c119c5c7015d73e2f690e88c4dd5c96ed2f48f59ee8319cd2ca40e3c5c75",
-      "contentType": "image/jpeg",
-      "url": "https://urojrh970lh6rial.public.blob.vercel-storage.com/cookbook/recipes/spicy-chickpea-and-bulgur-soup.jpg",
-      "etag": "\"de36b048e7b3cdcf283ed4be648d8a95\""
     },
     {
       "sourceRef": "/recipes/spicy-chickpea-seitan-tofu-rollups.jpg",

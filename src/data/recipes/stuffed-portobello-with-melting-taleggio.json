@@ -63,8 +63,8 @@
   "category": {
     "chapter": "",
     "dish_type": [
-      "main"
+      "starter"
     ],
-    "meal_role": "main"
+    "meal_role": "starter"
   }
 }

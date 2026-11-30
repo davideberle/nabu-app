@@ -197,10 +197,10 @@ describe("light meals", () => {
     equal(display.makeItDinner, undefined);
   });
 
-  it("never puts a completion on a full main", () => {
+  it("shows an explicit accompaniment on a full main", () => {
     const display = deriveShelfDisplay({ role: "main", traits: traits(), completion: "Serve with rice" });
     equal(display.lightMeal, false);
-    equal(display.makeItDinner, undefined);
+    equal(display.makeItDinner, "Serve with rice");
   });
 });
 

@@ -216,7 +216,7 @@ export function deriveShelfDisplay(input: ShelfDisplayInput): ShelfDisplay {
     group: shelfGroupFor(input.role, traits),
     note: editorialNoteFor(input.role, traits, total),
     lightMeal,
-    ...(lightMeal && input.completion ? { makeItDinner: input.completion } : {}),
+    ...(input.completion ? { makeItDinner: input.completion } : {}),
     ...(input.seasonality?.note ? { seasonNote: input.seasonality.note } : {}),
   };
 }

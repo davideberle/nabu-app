@@ -443,7 +443,8 @@ export function classifyPlannerRole(recipe: Recipe): RoleClassification {
     }
 
     reasons.push("passes the planner main gate");
-    return { role: "main", category: "main", mainEligible: true, pairingEligible: false, reasons };
+    const completion = recipe.plannerServeWith?.trim();
+    return { role: "main", category: "main", mainEligible: true, pairingEligible: false, reasons, ...(completion ? { completion } : {}) };
   }
 
   // Refused by the main gate. A reviewed main whose ingredient list is not

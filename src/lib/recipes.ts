@@ -44,6 +44,8 @@ export type Recipe = {
   /** Optional editorial grouping for recipes made of several distinct dishes. */
   methodSections?: RecipeMethodSection[];
   serving?: string;
+  /** Editorial accompaniment for a planner card; not part of the source recipe. */
+  plannerServeWith?: string;
   related_recipes?: { name: string; page?: number }[];
   tags?: {
     dietary: string[];

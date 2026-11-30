@@ -37,10 +37,10 @@
   "image": "https://urojrh970lh6rial.public.blob.vercel-storage.com/cookbook/recipes/stir-fried-cockles-with-chinese-chives.jpg",
   "category": {
     "dish_type": [
-      "main"
+      "side"
     ],
     "chapter": "Fish and Seafood",
-    "meal_role": "main"
+    "meal_role": "side"
   },
   "time": {
     "prep": 20,
