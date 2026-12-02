@@ -466,3 +466,8 @@ it('places all ten cruise photographs beside their dated visit and groups unreso
   for(const id of used){match(photos[id].photo,/^data:image\/jpeg;base64,\/9j\//);ok(photos[id].credit&&photos[id].caption);}
   ok(page.indexOf('<section id="open-topics"')<page.indexOf('{days.map'));doesNotMatch(JSON.stringify(days),/ask (at|the crew|cruise reception)|while you’re at reception/i);
 });
+
+it('offers three illustrated dinners per hotel and keeps settled logistics off the open list',()=>{
+ const read=(s:string)=>readFileSync(new URL(s,import.meta.url),'utf8');const food=JSON.parse(read('../data/travel/egypt-dinners.json'));equal(food.length,6);equal(new Set(food.map((x:{name:string})=>x.name)).size,6);for(const x of food){match(x.image,/^data:image\/jpeg;base64,\/9j\//);ok(x.walk&&x.map&&x.description&&x.credit&&x.url);}
+ const page=read('../app/travel/[trip]/trip-content.tsx');const tasks=page.split('const openTopics=')[1].split('export function Cruise')[0];doesNotMatch(tasks,/visa|safari|Red Sea/i);doesNotMatch(read('../data/travel/egypt-days.json'),/Included in the safari|group outing is not booked/i);match(page,/DinnerOptions aswan/);
+});

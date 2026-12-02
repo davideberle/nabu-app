@@ -15,10 +15,6 @@
       [
         "Evening · Tony House",
         "About 516 km by road. Allow 7½–8½ hours from leaving the airport, including breaks and checkpoints. The taxi goes to Tony House, Aswan, 4W33+45V. Two-bedroom apartment; check-in from 14:00. The host meets you for the keys: +20 127 814 4474."
-      ],
-      [
-        "Dinner · An easy first night",
-        "After the long drive, I’d eat at the apartment; meals aren’t included. For an evening out, Chef Khalil on Saad Zaghloul Street in central Aswan serves grilled fish to share. Takeaway and cash payment are listed; Thursday hours 09:00–midnight. Phone: +20 97 244 0142."
       ]
     ]
   },
@@ -36,8 +32,8 @@
         "Two cabins, one adult and one child in each. Full board starts at lunch."
       ],
       [
-        "14:30 · Optional outing",
-        "Unbooked. Decide after lunch how much energy everyone has."
+        "14:30 · Sail or stay aboard",
+        ""
       ],
       [
         "19:30 welcome drinks · 20:00 dinner",
@@ -51,8 +47,8 @@
     "night": "Royal Lotus · docked in Edfu",
     "rows": [
       [
-        "06:30 breakfast · Ship’s outing at 08:00",
-        "The brochure’s group outing is not booked."
+        "06:30 · Breakfast",
+        "On board."
       ],
       [
         "Saturday morning · Your private excursion",
@@ -98,15 +94,15 @@
   {
     "date": "Mon 21 Dec",
     "title": "Leave the ship for the private Western Desert safari",
-    "night": "El Dohous Bedouin Camp Hotel · Dakhla Oasis",
+    "night": "El Dohous Bedouin Camp Hotel · two facing rooms with a shared entrance",
     "rows": [
       [
         "Around 07:00 · WOW pickup",
         "Your private driver and Egyptologist meet the family and luggage at the ship. The 08:00 cabin checkout is a latest departure, not a waiting time."
       ],
       [
-        "Day one · Luxor → Kharga → Dakhla",
-        "WOW estimates 5–6 hours to Kharga alone, with breaks, then onward to Dakhla. At El Dohous the two double rooms face each other and share one entrance. Tonight is at the lodge, not in a tent."
+        "Luxor → Kharga → Dakhla",
+        "Allow 5–6 hours to Kharga alone, then onward to the lodge."
       ],
       [
         "Brochure only · Not on your route",
@@ -116,29 +112,15 @@
   },
   {
     "date": "Tue 22 Dec",
-    "title": "Spend the night in the desert",
+    "title": "A night in the desert",
     "night": "WOW private desert camp · 1 night",
-    "rows": [
-      [
-        "Day two · A night under the stars",
-        "The extra day is for a night outside the lodge. WOW describes a natural spring, sunset, dinner, a fire and stargazing. No hour-by-hour program was specified."
-      ]
-    ]
+    "rows": []
   },
   {
     "date": "Wed 23 Dec",
-    "title": "Return to the Dakhla oasis lodge",
+    "title": "Back to Dakhla",
     "night": "El Dohous Bedouin Camp Hotel · second lodge night",
-    "rows": [
-      [
-        "Day three · Back to the lodge",
-        "After the desert night the guided route returns to El Dohous. The village and monument order is flexible."
-      ],
-      [
-        "Included in the safari",
-        "Private vehicle, driver, guide, accommodation, itinerary meals, drinking water, site entries, camping and permit arrangements. Tips, restaurant drinks and personal expenses are extra."
-      ]
-    ]
+    "rows": []
   },
   {
     "date": "Thu 24 Dec",
