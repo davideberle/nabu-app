@@ -443,14 +443,14 @@ describe('December trip migration',()=>{
   it('uses native detail pages rather than embedded guides',()=>{
     for(const page of ['[trip]/page','[trip]/trip-content','alpnach-2026/page']){
       const source=readFileSync(new URL(`../app/travel/${page}.tsx`,import.meta.url),'utf8');
-      doesNotMatch(source,/<iframe|<TripGuide|dangerouslySetInnerHTML/);match(source,/NabuSurface/);
+      doesNotMatch(source,/<iframe|<TripGuide|dangerouslySetInnerHTML/);match(source,/Nabu(Surface|PageShell)/);doesNotMatch(source,/<Details /);
     }
   });
-  it('preserves the three camp choices, illustrations, six cruise entries and both original attachments',()=>{
+  it('preserves the five camp choices, illustrations, ten chronological itinerary blocks and both original attachments',()=>{
     const read=(s:string)=>readFileSync(new URL(s,import.meta.url),'utf8');
-    const camps=JSON.parse(read('../data/travel/camp-options.json'));deepStrictEqual(camps.map((x:{id:string})=>x.id),['aiete','fortuna','fluent']);
+    const camps=JSON.parse(read('../data/travel/camp-options.json'));deepStrictEqual(camps.map((x:{id:string})=>x.id),['aiete','fortuna','fluent','manteo','lacunza']);
     for(const c of camps){equal(c.fields.length,5);ok(c.image.startsWith('data:image/jpeg;base64,'));ok(c.day&&c.booking&&c.kids);}
-    equal(JSON.parse(read('../data/travel/cruise-stops.json')).length,6);
+    const days=JSON.parse(read('../data/travel/egypt-days.json')); equal(days.length,10);match(days[0].rows.flat().join(' '),/Transferz/);match(days[1].night,/Aswan/);match(days[2].night,/Edfu/);match(days[3].night,/Luxor/);match(days[5].night,/desert camp/); const page=read('../app/travel/[trip]/trip-content.tsx');match(page,/SaveOffline/);match(page,/1,950/);
     ok(read('../app/travel/[trip]/trip-content.tsx').includes('/travel/egypt-2026/itinerary'));
     ok(read('../app/travel/alpnach-2026/page.tsx').includes('/travel/alpnach-2026/guide'));
   });
