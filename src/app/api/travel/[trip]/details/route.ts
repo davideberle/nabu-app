@@ -1,0 +1,7 @@
+import {auth} from '@/auth'; import {isAdminEmail} from '@/lib/access'; import {getDb} from '@/lib/db';
+type Context={params:Promise<{trip:string}>};
+async function handle(req:Request,ctx:Context){ const s=await auth(); if(!isAdminEmail(s?.user?.email))return new Response(null,{status:s?.user?403:401}); const {trip}=await ctx.params;if(!['egypt-2026','san-sebastian-2027'].includes(trip))return new Response(null,{status:404});
+ const db=await getDb();await db.execute('CREATE TABLE IF NOT EXISTS trip_owner_details (trip TEXT PRIMARY KEY, details TEXT NOT NULL, revision INTEGER NOT NULL)');
+ if(req.method==='PUT'){if(req.headers.get('origin')!==new URL(req.url).origin)return new Response(null,{status:403});const v=await req.json().catch(()=>null);if(!v||typeof v.details!=='string'||v.details.length>16000||!Number.isSafeInteger(v.revision)||v.revision<0)return new Response(null,{status:400});const res=await db.execute(v.revision===0?{sql:'INSERT INTO trip_owner_details(trip,details,revision) VALUES(?,?,1) ON CONFLICT(trip) DO NOTHING',args:[trip,v.details]}:{sql:'UPDATE trip_owner_details SET details=?,revision=revision+1 WHERE trip=? AND revision=?',args:[v.details,trip,v.revision]});if(res.rowsAffected!==1)return new Response(null,{status:409});}
+ const row=(await db.execute({sql:'SELECT details, revision FROM trip_owner_details WHERE trip=?',args:[trip]})).rows[0];return Response.json({details:row?.details??'',revision:Number(row?.revision??0)},{headers:{'Cache-Control':'private, no-store'}});}
+export const GET=handle;export const PUT=handle;

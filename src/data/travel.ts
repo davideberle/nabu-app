@@ -389,7 +389,8 @@ export function publishTrips(published: Trip[]): Trip[] {
   return [...byId.values()];
 }
 
-export const trips: Trip[] = publishTrips([sanSebastian, aareboeoetle, alpnach]);
+export const trips: Trip[] = publishTrips([sanSebastian, aareboeoetle, alpnach, {"id": "egypt-2026", "name": "Egypt: Nile cruise, desert and Red Sea", "location": "Egypt", "emoji": "⛵", "status": "upcoming", "dateLabel": "17–30 December 2026", "startDate": "2026-12-17", "endDate": "2026-12-30", "summary": "Royal Lotus stops, independent sightseeing and the handoff to the WOW safari.", "href": "/travel/egypt-2026", "workPolicy": "Family holiday; no calls.", "source": {"conversationId": "private-inbox-review-2026-12-02-round-39", "publishedOn": "2026-12-02", "promotion": "explicitly-finalized", "factOwners": [{"system": "TripIt", "owns": "Transport and lodging reservations"}]}},
+{"id": "san-sebastian-2027", "name": "San Sebastián: summer camps", "location": "Basque Country, Spain", "emoji": "🏖️", "status": "upcoming", "dateLabel": "Camp weeks: 5–23 July 2027", "startDate": "2027-07-05", "endDate": "2027-07-23", "summary": "Three options for Santiago and Isabel. Camps not booked; travel dates not fixed.", "href": "/travel/san-sebastian-2027", "workPolicy": "Work and child coverage not yet fixed.", "source": {"conversationId": "private-inbox-review-2026-12-02-round-39", "publishedOn": "2026-12-02", "promotion": "explicitly-finalized", "factOwners": [{"system": "TripIt", "owns": "Transport and lodging reservations"}]}}]);
 
 export function getUpcomingTrips(from: Trip[] = trips): Trip[] {
   return from
