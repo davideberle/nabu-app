@@ -352,14 +352,16 @@ const alpnach: Trip = {
   name: "Alpnach — a few days at the yurt",
   location: "Alpnach, Obwalden",
   emoji: "🌲",
-  status: "upcoming",
+  status: "past",
   dateLabel: "5–7 October 2026",
   startDate: "2026-10-05",
   endDate: "2026-10-07",
   summary:
-    "An off-grid yurt stay, with the hosts’ woodland walk and Wichelsee on Tuesday. The route map, groceries and packing are all here.",
+    "October’s yurt trip in Obwalden. The original plan paired the hosts’ woodland route with a detour to Wichelsee.",
   href: "/travel/alpnach-2026",
+  archive: { snapshot: "The October 5–7 plan was based at Neigers Ferienjurte above Alpnach. The itinerary set aside the middle day for the hosts’ woodland walk and Wichelsee. The route below is the planned one, not a record of which paths the family walked." },
   source: {
+    archivedOn: "2026-12-02",
     conversationId: "thread-1790693811047-bmgwt5",
     publishedOn: "2026-10-02",
     promotion: "explicitly-finalized",

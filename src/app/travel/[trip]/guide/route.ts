@@ -1,10 +1,10 @@
-import { auth } from '@/auth';
-import { isAdminEmail } from '@/lib/access';
-import spain from '@/data/travel/san-sebastian-2027-guide.json';
-import egypt from '@/data/travel/egypt-2026-guide.json';
+import {auth} from '@/auth';
+import {isAdminEmail} from '@/lib/access';
+import {redirect} from 'next/navigation';
 export const dynamic='force-dynamic';
+// Keep bookmarks to the original guide URL, but show the native trip page.
 export async function GET(_:Request, ctx:{params:Promise<{trip:string}>}) {
- const session=await auth(); if(!isAdminEmail(session?.user?.email))return new Response(null,{status:session?.user?403:401});
- const {trip}=await ctx.params; const html=trip==='san-sebastian-2027'?spain:trip==='egypt-2026'?egypt:null;
- return new Response(html,{status:html?200:404,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'"}});
+ const s=await auth();if(!isAdminEmail(s?.user?.email))return new Response(null,{status:s?.user?403:401});
+ const {trip}=await ctx.params;if(!['egypt-2026','san-sebastian-2027'].includes(trip))return new Response(null,{status:404});
+ redirect(`/travel/${trip}`);
 }

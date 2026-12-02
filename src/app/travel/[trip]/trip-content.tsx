@@ -1,0 +1,19 @@
+import {NabuKicker,NabuSectionHeader,NabuSurface} from '@/components/ui/nabu';
+import camps from '@/data/travel/camp-options.json';
+import stops from '@/data/travel/cruise-stops.json';
+
+const text='text-sm leading-relaxed text-tertiary';
+const link='text-sm text-secondary underline underline-offset-4';
+const labels=['Location · km by car','Times','Activities','Language','2027 status'];
+
+export function Camps(){return <>
+  <section><NabuSectionHeader eyebrow="July 5–9 · 12–16 · 19–23" title="Three camp options" description="Santiago, 9, and Isabel, 7. Distances are one way by car from Yolanda’s house. No camp is booked." className="mb-3"/>
+  <NabuSurface><div className="overflow-x-auto" role="region" aria-label="Compare camps" tabIndex={0}><table className="w-full min-w-[46rem] border-collapse text-left text-sm"><thead className="bg-secondary text-secondary"><tr>{['Camp',...labels].map(h=><th key={h} scope="col" className="px-3 py-2 font-medium">{h}</th>)}</tr></thead><tbody>{camps.map(c=><tr key={c.id} className="border-t border-secondary align-top"><th scope="row" className="sticky left-0 bg-primary px-3 py-3 font-semibold text-primary"><a href={'#'+c.id} className="underline underline-offset-4">{c.name}</a></th>{c.fields.map((v,i)=><td key={i} className="px-3 py-3 text-tertiary">{v}</td>)}</tr>)}</tbody></table></div></NabuSurface></section>
+  {camps.map(c=><section id={c.id} key={c.id} className="scroll-mt-16"><NabuSectionHeader eyebrow={c.name} title={c.title} className="mb-3"/><NabuSurface className="p-4 sm:p-5"><div className="grid items-start gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"><figure><img src={c.image} alt={c.caption} className="w-full rounded-md"/><figcaption className="mt-1 text-xs text-quaternary">{c.caption} <a className="underline" href={c.credit}>Source</a></figcaption></figure><div className="min-w-0 space-y-3"><p className={text}>{c.intro}</p>{[['Camp day',c.day],['For both kids',c.kids],['Booking timeline',c.booking]].map(([title,detail])=><div key={title}><h3 className="text-sm font-semibold text-primary">{title}</h3><p className={text}>{detail}</p></div>)}<a href={c.url} className={link}>Operator’s program</a></div></div></NabuSurface></section>)}
+</>}
+
+export function Cruise(){return <>
+  <NabuSurface tone="accent" className="p-4 sm:p-5"><NabuKicker>Route · December 17–30</NabuKicker><p className="mt-2 text-sm leading-relaxed text-secondary">Aswan on the 17th, Royal Lotus from the 18th to the 21st, then the WOW desert safari through the 24th. One night at Nefertiti Hotel in Luxor before Ras Soma, December 25–30.</p></NabuSurface>
+  <section><NabuSectionHeader eyebrow="Royal Lotus · Aswan to Luxor" title="Sightseeing at each stop" description="Independent options, not booked excursions. Confirm the berth and all-aboard time with reception before leaving the ship." className="mb-3"/><NabuSurface className="divide-y divide-secondary px-4 sm:px-5">{stops.map(s=><article className="py-4" key={s.when+s.place}><div className="flex flex-wrap items-baseline gap-x-3"><span className="text-xs font-semibold tabular-nums text-utility-orange-600">{s.when}</span><h3 className="text-sm font-semibold text-primary">{s.place}</h3></div><p className={'mt-1 '+text}>{s.plan}</p><p className="mt-1 text-sm text-secondary">{s.timing}</p>{s.link&&<a href={s.link} className={link}>Official admission details</a>}</article>)}</NabuSurface></section>
+  <section><NabuSectionHeader title="Before arranging drivers" className="mb-3"/><NabuSurface tone="muted" className="p-4 sm:p-5"><p className={text}>Ask Royal Lotus whether you can leave and rejoin independently at each stop. Get the reception number, confirm early entry at Edfu, and agree the Monday dock pickup with WOW.</p><a href="/travel/egypt-2026/itinerary" className={'mt-2 inline-block '+link}>Royal Lotus itinerary (original PDF)</a></NabuSurface></section>
+</>}

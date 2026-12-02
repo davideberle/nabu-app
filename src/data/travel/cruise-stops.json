@@ -1,0 +1,44 @@
+[
+  {
+    "when": "Fri 18",
+    "place": "Aswan",
+    "plan": "Board at noon, lunch at 12:30. Optional 14:30 felucca/Nubian village outing; after the long transfer the previous day, decide on board.",
+    "timing": "Overnight in Aswan. The optional outing is not part of the base booking.",
+    "link": ""
+  },
+  {
+    "when": "Sat 19",
+    "place": "Philae / High Dam",
+    "plan": "Arrange a return car from the exact berth to the Philae boat landing and a return motorboat to the island. Agree fares, waiting and return pickup in advance. Visit Philae first; add the High Dam only if the driver and ship confirm enough time.",
+    "timing": "Ship’s excursion starts 08:00; sailing 13:00. Official Philae tickets .",
+    "link": "https://egymonuments.com/details/PhilaeTemple"
+  },
+  {
+    "when": "Sat 19",
+    "place": "Kom Ombo",
+    "plan": "If berthed at the temple quay, walk to the double temple and back. Confirm the ship’s berth, gangway and all-aboard time before leaving. Skip if arrival slips.",
+    "timing": "Arrival about 15:30; sailing 17:00. This 90-minute window includes walking and reboarding. Official tickets .",
+    "link": "https://egymonuments.com/details/KomOmboTemple"
+  },
+  {
+    "when": "Sun 20",
+    "place": "Edfu",
+    "plan": "Skip by default with the kids. If it matters to everyone, prearrange a round-trip car with waiting time and confirm independent entry and return with the ship.",
+    "timing": "Itinerary says 05:15 visit, but official Sunday admission starts 06:00. Sailing 07:30 leaves at most 90 minutes from opening, before return transport and all-aboard buffer.",
+    "link": "https://egymonuments.com/details/Edfu"
+  },
+  {
+    "when": "Sun 20",
+    "place": "Luxor Temple",
+    "plan": "Best relaxed independent stop. On arrival around 16:00, walk if the berth is central or take an agreed return taxi. Visit Luxor Temple before 20:00 dinner; the ship stays in Luxor overnight.",
+    "timing": "Confirm mooring and evening gangway hours.",
+    "link": ""
+  },
+  {
+    "when": "Mon 21",
+    "place": "Luxor / WOW",
+    "plan": "08:00 checkout and luggage release; protect the WOW safari handoff. Do not plan the brochure’s Karnak, Valley of the Kings and Hatshepsut circuit that morning. Once WOW confirms drop-off on Dec 24 and the resort transfer on Dec 25 is set, consider one site if there is genuine time.",
+    "timing": "The handoff time and later sightseeing window still need confirmation.",
+    "link": ""
+  }
+]

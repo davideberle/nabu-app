@@ -111,10 +111,10 @@ describe("the archived Aare day", () => {
     ok(!getUpcomingTrips().some((trip) => trip.id === AARE_ID));
   });
 
-  it("is the newest entry in the archive, ahead of San Sebastian", () => {
+  it("comes after Alpnach and before San Sebastian in the archive", () => {
     deepStrictEqual(
       getPastTrips().map((t) => t.id),
-      [AARE_ID, "san-sebastian"],
+      ["alpnach-2026", AARE_ID, "san-sebastian"],
     );
   });
 
@@ -432,5 +432,26 @@ describe("the trip card survives a phone", () => {
   it("renders the empty state when nothing is upcoming", () => {
     equal(getUpcomingTrips([]).length, 0);
     ok(INDEX_PAGE.includes("<NabuEmptyState"));
+  });
+});
+
+describe('December trip migration',()=>{
+  it('lists both upcoming trips once, and Alpnach as the most recent archive',()=>{
+    deepStrictEqual(getUpcomingTrips().map(t=>t.id),['egypt-2026','san-sebastian-2027']);
+    equal(getPastTrips()[0].id,'alpnach-2026');equal(trips.length,5);
+  });
+  it('uses native detail pages rather than embedded guides',()=>{
+    for(const page of ['[trip]/page','[trip]/trip-content','alpnach-2026/page']){
+      const source=readFileSync(new URL(`../app/travel/${page}.tsx`,import.meta.url),'utf8');
+      doesNotMatch(source,/<iframe|<TripGuide|dangerouslySetInnerHTML/);match(source,/NabuSurface/);
+    }
+  });
+  it('preserves the three camp choices, illustrations, six cruise entries and both original attachments',()=>{
+    const read=(s:string)=>readFileSync(new URL(s,import.meta.url),'utf8');
+    const camps=JSON.parse(read('../data/travel/camp-options.json'));deepStrictEqual(camps.map((x:{id:string})=>x.id),['aiete','fortuna','fluent']);
+    for(const c of camps){equal(c.fields.length,5);ok(c.image.startsWith('data:image/jpeg;base64,'));ok(c.day&&c.booking&&c.kids);}
+    equal(JSON.parse(read('../data/travel/cruise-stops.json')).length,6);
+    ok(read('../app/travel/[trip]/trip-content.tsx').includes('/travel/egypt-2026/itinerary'));
+    ok(read('../app/travel/alpnach-2026/page.tsx').includes('/travel/alpnach-2026/guide'));
   });
 });
