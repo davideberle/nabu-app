@@ -24,47 +24,47 @@
   },
   {
     "date": "Fri 18 Dec",
-    "title": "Move onto the Royal Lotus; it stays in Aswan",
+    "title": "Board the Royal Lotus",
     "night": "Royal Lotus · docked in Aswan",
     "rows": [
       [
-        "Morning · Apartment to ship",
-        "Tony House checkout by noon. A local taxi connects the apartment and the cruise dock; this is separate from Thursday’s airport car."
+        "Morning · Apartment checkout by noon",
+        "Leave time to reach the ship before boarding."
       ],
       [
         "12:00 board · 12:30 lunch",
-        "Move into the two cabins, one adult and one child in each. Full board starts here. You sleep on the ship tonight, but it stays in Aswan until Saturday afternoon."
+        "Two cabins, one adult and one child in each. Full board starts at lunch."
       ],
       [
-        "14:30 · Optional sail and village visit",
-        "The brochure offers a felucca ride and a Nubian village outing. It isn’t booked. After yesterday’s drive, staying on board for a quiet afternoon is an equally good choice."
+        "14:30 · Optional outing",
+        "Unbooked. Decide after lunch how much energy everyone has."
       ],
       [
         "19:30 welcome drinks · 20:00 dinner",
-        "Dinner on board in Aswan."
+        "On board."
       ]
     ]
   },
   {
     "date": "Sat 19 Dec",
-    "title": "Philae in the morning; sail to Kom Ombo after lunch",
+    "title": "First sailing",
     "night": "Royal Lotus · docked in Edfu",
     "rows": [
       [
-        "06:30 breakfast · 08:00 guided excursion",
-        "The ship is still in Aswan. 08:00 is the start of the guided Philae and High Dam tour, which you did not book. For an independent morning, I’d choose Philae alone."
+        "06:30 breakfast · Ship’s outing at 08:00",
+        "The brochure’s group outing is not booked."
       ],
       [
-        "Morning · Philae by car and boat",
-        "Royal Lotus dock → taxi to the Philae visitor boat landing → motorboat to Agilkia Island. Return by motorboat to the same landing, then taxi back to the ship. Suggested window: roughly 08:00–noon, subject to the ship’s return deadline. The motorboat and taxi are separate from temple admission. Opens 07:00; last entry 15:00. EGP 550 adult / 275 student."
+        "Saturday morning · Your private excursion",
+        ""
       ],
       [
-        "13:00 · First sailing, lunch on board",
-        "Royal Lotus leaves Aswan for Kom Ombo. This is the first time the ship moves since you boarded on Friday."
+        "13:00 · Depart Aswan",
+        "First sailing of the cruise. Lunch on board."
       ],
       [
-        "Around 15:30 · Kom Ombo",
-        "If the ship docks by the temple, it’s a short visit on foot from the gangway. The scheduled stop lasts at most 90 minutes, including the walk back. Skip it if the ship arrives late. Opens 07:00; last entry 20:00. EGP 450 adult / 225 student."
+        "Around 15:30 · Temple stop",
+        ""
       ],
       [
         "17:00 · Sail to Edfu",
@@ -74,24 +74,24 @@
   },
   {
     "date": "Sun 20 Dec",
-    "title": "Wake in Edfu; reach Luxor in the afternoon",
+    "title": "From Edfu to Luxor",
     "night": "Royal Lotus · docked in Luxor",
     "rows": [
       [
-        "05:15 brochure outing · Edfu",
-        "I’d let the kids sleep. Independent Sunday admission starts at 06:00 and the ship sails at 07:30. That leaves less than 90 minutes for a return taxi, the visit and boarding. EGP 550 adult / 275 student."
+        "05:15 · Brochure excursion",
+        ""
       ],
       [
         "07:30 · Sail north via Esna",
         "Breakfast on board. At 11:00 the brochure lists an engine-room, bridge and kitchen visit followed by a cooking class. Lunch 13:00; tea and chocolate 15:30."
       ],
       [
-        "Around 16:00 · Luxor Temple",
-        "Visit the east bank in the late light. From a central Corniche berth the temple is walkable; from an outlying berth, use a return taxi. No river crossing is needed. Allow 60–90 minutes inside. Opens 06:00; last entry 19:00. EGP 500 adult / 250 student."
+        "Around 16:00 · East bank on arrival",
+        ""
       ],
       [
-        "20:00 · Dinner in Luxor",
-        "Dinner on board. The ship stays in Luxor overnight; tomorrow the family leaves for the desert."
+        "20:00 · Dinner",
+        "On board."
       ]
     ]
   },
@@ -102,7 +102,7 @@
     "rows": [
       [
         "Around 07:00 · WOW pickup",
-        "Your private driver and Egyptologist meet you and your luggage at Royal Lotus in Luxor. The agreed target is 07:00; 08:00 is the latest cabin checkout, not the earliest you can leave."
+        "Your private driver and Egyptologist meet the family and luggage at the ship. The 08:00 cabin checkout is a latest departure, not a waiting time."
       ],
       [
         "Day one · Luxor → Kharga → Dakhla",
@@ -110,7 +110,7 @@
       ],
       [
         "Brochure only · Not on your route",
-        "The cruise brochure shows Karnak and the west bank after checkout. These three sights are not part of your Monday: the family is already on the road with WOW."
+        "The following visits clash with the safari. No separate guide needed."
       ]
     ]
   },
@@ -147,7 +147,7 @@
     "rows": [
       [
         "18:00–19:00 expected · Return to Luxor",
-        "WOW expects an evening arrival with the family’s luggage. Tonight is at Nefertiti, not on the ship. This is the last day of the safari."
+        "WOW’s estimated arrival with your luggage."
       ],
       [
         "Hotel arrival",
@@ -162,7 +162,7 @@
     "rows": [
       [
         "Dec 25 · Luxor to Ras Soma",
-        "A road journey of roughly 3½–4 hours as a planning estimate. The hotel stay is booked; the car is not."
+        "Allow roughly 3½–4 hours by road."
       ],
       [
         "Dec 25–29 · Five nights by the sea",
@@ -180,8 +180,8 @@
         "Return to Hurghada Terminal 1. Bag drop opens at 10:10 and closes at 12:10."
       ],
       [
-        "13:10 → 17:20 · Flight home",
-        "easyJet EZS1268 departs Hurghada at 13:10 and lands in Basel at 17:20 local time."
+        "13:10 → 17:20 · Fly home",
+        "easyJet EZS1268 to Basel."
       ]
     ]
   }
