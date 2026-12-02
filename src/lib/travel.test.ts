@@ -455,3 +455,14 @@ describe('December trip migration',()=>{
     ok(read('../app/travel/alpnach-2026/page.tsx').includes('/travel/alpnach-2026/guide'));
   });
 });
+
+it('places all ten cruise photographs beside their dated visit and groups unresolved logistics first',()=>{
+  const page=readFileSync(new URL('../app/travel/[trip]/trip-content.tsx',import.meta.url),'utf8');
+  const photos=JSON.parse(readFileSync(new URL('../data/travel/egypt-sights.json',import.meta.url),'utf8'));
+  const days=JSON.parse(readFileSync(new URL('../data/travel/egypt-days.json',import.meta.url),'utf8'));
+  const mapping=[...page.matchAll(/'(\d+):(\d+)':\[([^\]]+)\]/g)];
+  const used=mapping.flatMap(m=>{ok(days[Number(m[1])].rows[Number(m[2])]);return [...m[3].matchAll(/'([^']+)'/g)].map(v=>v[1]);});
+  equal(used.length,10);deepStrictEqual(used.sort(),Object.keys(photos).sort());
+  for(const id of used){match(photos[id].photo,/^data:image\/jpeg;base64,\/9j\//);ok(photos[id].credit&&photos[id].caption);}
+  ok(page.indexOf('<section id="open-topics"')<page.indexOf('{days.map'));doesNotMatch(JSON.stringify(days),/ask (at|the crew|cruise reception)|while you’re at reception/i);
+});
