@@ -115,6 +115,35 @@ const points = {
     await shot(page, "03-objective-ticked");
     await c.close();
   },
+  async map() {
+    const { c, page } = await newPage();
+    await open(page);
+    if (await sel(page, "[data-testid='objective-toast']").count()) {
+      await enabled(page, "[data-testid='objective-continue']", 40000);
+      await sel(page, "[data-testid='objective-continue']").click();
+      await settle(600);
+    }
+    await page.waitForSelector("[data-testid='quest-objectives']", { timeout: 20000 });
+    const states = await page.evaluate(() => [...document.querySelectorAll("[data-testid^='objective-O']")].map((e) => e.dataset.state));
+    check("map.grouped-by-objectives", JSON.stringify(states) === JSON.stringify(["done", "current", "locked", "locked", "locked"]), states);
+    const count = await sel(page, "[data-testid='mission-progress']").innerText();
+    check("map.counts-objectives", /^Ziel 2 von 5$/.test(count.trim()), count);
+    const panel = await sel(page, "[data-testid='quest-log']").innerText();
+    check("map.no-step-count", !/von \d+ erledigt/.test(panel) && !/^Auftrag:/m.test(panel), panel.slice(0, 400));
+    check("map.side-tasks-below-objectives", await page.evaluate(() => { const side = document.querySelector("[data-testid='quest-side']"); const first = document.querySelector("[data-testid='objective-O1-WHO']"); return !!side && !!first && !!(first.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+    check("map.current-objective-steps", (await sel(page, "[data-testid='objective-steps-O2-FOOD'] [data-testid^='go-']").count()) > 0 && (await sel(page, "[data-testid='objective-O3-DAY'] [data-testid^='go-']").count()) === 0);
+    await page.screenshot({ path: path.join(OUT, "02c-objectives-panel.png"), fullPage: true });
+    await c.close();
+  },
+  async plastic() {
+    const { c, page } = await newPage();
+    await open(page);
+    await page.waitForSelector("[data-testid^='decide-pick-']", { timeout: 20000 });
+    const t = await sel(page, "[data-testid='scene-panel']").innerText();
+    check("plastic.bild-a-bild-b", /Bild A/.test(t) && /Bild B/.test(t) && !/Ding [AB]\b/.test(t), t.slice(0, 400));
+    await shot(page, "04b-bild-a-bild-b");
+    await c.close();
+  },
   async why() {
     const { c, page } = await newPage();
     await open(page);
@@ -190,6 +219,7 @@ const points = {
     const t = await sel(page, "[data-testid='character-live']").innerText();
     check("character.rosa-answers-in-spanish", /tengo cangrejo fresco/.test(t) && /Ahora dímelo en español/.test(t), t.slice(0, 500));
     check("character.german-reply-withheld", !/sechs Beutel, das ist gut/.test(t), t.slice(0, 500));
+    check("character.withheld-reply-in-character", /Perdón, ¿otra vez\? En español, por favor\./.test(t) && !/Hinweis der App|Schau oben/.test(t), t.slice(0, 500));
     check("character.engine-never-named", !/nokt/i.test(t), t.slice(0, 500));
     await page.screenshot({ path: path.join(OUT, "05b-rosa-conversation.png"), fullPage: true });
     await c.close();

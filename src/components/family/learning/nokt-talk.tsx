@@ -22,8 +22,12 @@ import { browserSpeech, cancelBrowserSpeech } from "@/lib/family-learning-listen
 import { NoktMic, submitOnEnter, type NoktActivityRef, type NoktTranscribe } from "./nokt-panel";
 import type { NoktPanelTelemetry, NoktTelemetryPurpose, NoktTelemetryState } from "@/lib/family-learning-telemetry-schema";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
+import { characterFallbackLine } from "@/lib/family-learning-quest";
+import type { StoryGender } from "@/lib/family-voice-registry";
+import { useStorySpeech } from "./narration";
 
-export type NoktTalkTurnOutcome = { kind: "shown"; say: string; ended?: boolean } | { kind: "app"; line: string; ended?: boolean } | { kind: "failed"; line: string } | { kind: "cancelled" };
+/** `reviewed`: a character's reviewed fallback line (recorded voice only); `retry`: there was no reply — his words go back into the box. */
+export type NoktTalkTurnOutcome = { kind: "shown"; say: string; ended?: boolean; reviewed?: boolean; retry?: boolean } | { kind: "app"; line: string; ended?: boolean } | { kind: "failed"; line: string } | { kind: "cancelled" };
 /** One talk turn through the server (dispatch → family runtime → reply). `text` absent = an opener. */
 export type NoktTalkTurnFn = (turn: { purpose: NoktTalkPurpose; sessionId: string; turnId: string; text?: string; via?: "voice" | "typed"; choice?: string }, signal: AbortSignal) => Promise<NoktTalkTurnOutcome>;
 
@@ -114,10 +118,13 @@ export function NoktTalk({
    * Quest frame (Dec 3, BUILD-BRIEF A2): the conversation is with a character, not Nokt — its name and portrait on every line,
    * its own language and voice; the engine behind it is never named on screen (also not in a failure line).
    */
-  speaker?: { name: string; portrait: string | null; language: "de" | "es" | "en" } | null;
+  speaker?: { name: string; portrait: string | null; language: "de" | "es" | "en"; id?: string; gender?: StoryGender | null } | null;
 }) {
   const who = speaker?.name ?? "Nokt";
-  const failureLine = speaker ? `${speaker.name} ist gerade beschäftigt. Du kannst trotzdem weitermachen.` : NOKT_FRIENDLY_FAILURE_LINE;
+  // Dec 3 review: a character never hands over to a German app hint — without a reply it says its own reviewed line.
+  const failureLine = NOKT_FRIENDLY_FAILURE_LINE;
+  const storyCharacters = useMemo(() => (speaker?.id ? [{ id: speaker.id, gender: speaker.gender ?? null }] : []), [speaker?.id, speaker?.gender]);
+  const storySpeech = useStorySpeech(storyCharacters);
   const sessionId = useMemo(() => persistedSession ?? newId("s"), [persistedSession]);
   const tPurpose: NoktTelemetryPurpose | undefined = purpose === "home" || purpose === "character" ? undefined : purpose;
   const mark = (state: NoktTelemetryState) => {
@@ -159,10 +166,15 @@ export function NoktTalk({
     };
   }, [speech]);
 
-  const say = async (text: string) => {
+  const say = async (text: string, reviewed = false) => {
     speech.unlock();
     mark("speaking");
     try {
+      // A reviewed character line is catalogued: only its recording may speak it (a missing one stays silent, never a live voice).
+      if (reviewed) {
+        if (speaker?.id) await storySpeech(text, speaker.language, speaker.id);
+        return;
+      }
       const language = speaker?.language ?? "de";
       const played = await speech.speak({ childId: child, text, language, speaker: speaker ? "character" : "nokt" });
       // Only the ElevenLabs audio plays on success; the browser voice is the fallback, and never after the panel closed.
@@ -172,6 +184,13 @@ export function NoktTalk({
     }
   };
 
+  /** The character's own reviewed line instead of a reply (withheld, missing, too late). */
+  const characterLine = (kind: "again" | "done") => {
+    const text = characterFallbackLine(speaker?.language ?? "de", kind);
+    setLines((l) => [...l, { role: "nokt", text, reviewed: true, at: new Date().toISOString(), key: newId("n") }]);
+    onLine?.({ role: "nokt", text });
+    void say(text, true);
+  };
   const appLine = (text: string) => {
     setLines((l) => [...l, { role: "app", text, at: new Date().toISOString(), key: newId("a") }]);
     onLine?.({ role: "app", text });
@@ -202,7 +221,8 @@ export function NoktTalk({
       setWaiting(false);
       mark("idle");
       report("reply-failed");
-      appLine(failureLine);
+      if (speaker) characterLine("done");
+      else appLine(failureLine);
       finish("failed");
       return;
     }
@@ -214,22 +234,25 @@ export function NoktTalk({
     setWaiting(false);
     mark("idle");
     if (out.kind === "shown") {
-      setLines((l) => [...l, { role: "nokt", text: out.say, at: new Date().toISOString(), key: newId("n") }]);
+      setLines((l) => [...l, { role: "nokt", text: out.say, ...(out.reviewed ? { reviewed: true as const } : {}), at: new Date().toISOString(), key: newId("n") }]);
       onLine?.({ role: "nokt", text: out.say });
       if (out.ended) setOver(true);
-      void say(out.say).finally(() => {
-        if (out.ended) finish("closed");
+      if (out.retry && body.text) setDraft((d) => (d ? d : body.text!));
+      void say(out.say, !!out.reviewed).finally(() => {
+        if (out.ended) finish(out.reviewed ? "failed" : "closed");
       });
       return;
     }
     // Nov 18: in the strict writing talk a withheld line (guard refusal) is one app line and the talk goes on; only a real
     // failure (no reply) ends it — the app's own check then carries the sentence step.
     if (blocking && !(purpose === "writing" && out.kind === "app" && !out.ended)) {
-      appLine(out.kind === "app" ? out.line : failureLine);
+      if (speaker) characterLine("done");
+      else appLine(out.kind === "app" ? out.line : failureLine);
       finish(out.kind === "app" && out.ended ? "closed" : "failed");
       return;
     }
-    appLine(speaker && out.kind === "failed" ? failureLine : out.line);
+    if (speaker) characterLine("again");
+    else appLine(out.line);
     // Nothing he wrote is lost when there was no reply.
     if (out.kind === "failed" && body.text) setDraft((d) => (d ? d : body.text!));
   };
@@ -281,7 +304,7 @@ export function NoktTalk({
       <br />
       {t.text}
       {t.role === "nokt" ? (
-        <button type="button" className="ml-2 text-base underline" onClick={() => void say(t.text)} data-testid="nokt-talk-repeat">
+        <button type="button" className="ml-2 text-base underline" onClick={() => void say(t.text, !!t.reviewed)} data-testid="nokt-talk-repeat">
           Nochmal anhören
         </button>
       ) : null}

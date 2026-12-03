@@ -335,8 +335,10 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
       if (!aliveRef.current || signal.aborted || (!out.ok && "failure" in out && out.failure === "cancelled")) return { kind: "cancelled" };
       if ("view" in out && out.view) adopt(out.view);
       if (out.ok && out.status !== "stale") {
-        const r = out.result as { shown?: boolean; say?: string; line?: string; reason?: string; ended?: boolean };
+        const r = out.result as { shown?: boolean; say?: string; line?: string; reason?: string; ended?: boolean; fallback?: string };
         if (r.shown === true && typeof r.say === "string") return { kind: "shown", say: r.say, ended: r.ended === true };
+        // Quest frame (Dec 3 review): the character's own reviewed line instead of a withheld or missing reply.
+        if (r.shown === false && r.fallback && typeof r.line === "string") return { kind: "shown", say: r.line, ended: r.ended === true, reviewed: true, retry: !!r.reason?.startsWith("no-reply-") };
         // No reply at all (runtime unreachable, used up, refused): his words go back into the box.
         if (r.shown === false && typeof r.line === "string") return r.reason?.startsWith("no-reply-") ? { kind: "failed", line: r.line } : { kind: "app", line: r.line, ended: r.ended === true };
       }

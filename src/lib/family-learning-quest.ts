@@ -144,7 +144,7 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
 // Derived quest state
 // ---------------------------------------------------------------------------
 
-export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null };
+export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null; /** Its step ids (the map's task panel groups by them). */ steps: string[] };
 export type QuestWaiting = { character: string; name: string; place: string; placeLabel: string; task: string };
 export type QuestView = {
   id: string;
@@ -165,6 +165,25 @@ export type QuestView = {
   changes: string[];
 };
 
+/**
+ * Dec 3 review: the map's task panel in a quest is grouped by the objectives, not a flat list of steps. Ticked objectives are
+ * collapsed, an objective with work available now is open with those steps, later ones are locked titles; the count is
+ * objectives («Ziel 2 von 5»). Open steps that belong to no objective (the briefing, the finale) stay loose items.
+ */
+export type QuestTaskGroup = { id: string; label: string; state: "done" | "current" | "locked"; steps: string[] };
+export type QuestTaskPanel = { groups: QuestTaskGroup[]; loose: string[]; done: number; total: number; /** «Ziel n von N» (n = the first objective not yet ticked); null when all are ticked. */ goal: number | null };
+
+export function questTaskPanel(objectives: readonly { id: string; label: string; done: boolean; steps: readonly string[] }[], open: readonly string[]): QuestTaskPanel {
+  const owned = new Set(objectives.flatMap((o) => o.steps));
+  const groups: QuestTaskGroup[] = objectives.map((o) => {
+    const steps = open.filter((id) => o.steps.includes(id));
+    return { id: o.id, label: o.label, state: o.done ? "done" : steps.length ? "current" : "locked", steps: o.done ? [] : steps };
+  });
+  const done = objectives.filter((o) => o.done).length;
+  const first = objectives.findIndex((o) => !o.done);
+  return { groups, loose: open.filter((id) => !owned.has(id)), done, total: objectives.length, goal: first < 0 ? null : first + 1 };
+}
+
 export function objectiveDone(o: QuestObjective, status: StatusMap): boolean {
   return o.steps.every((s) => RESOLVED.has(status[s] ?? "locked"));
 }
@@ -178,7 +197,7 @@ export function questView(def: MissionLike, status: StatusMap, finishedOrder: st
   const q = def.quest;
   if (!q) return null;
   const nameOf = (id: string) => def.characters.find((c) => c.id === id)?.name ?? id;
-  const objectives = q.objectives.map((o) => ({ id: o.id, label: o.label, done: objectiveDone(o, status), line: o.line, world: o.world ?? null }));
+  const objectives = q.objectives.map((o) => ({ id: o.id, label: o.label, done: objectiveDone(o, status), line: o.line, world: o.world ?? null, steps: [...o.steps] }));
   // Tick order: by the latest finish among each objective's steps.
   const lastIndex = (o: QuestObjective) => Math.max(...o.steps.map((s) => finishedOrder.indexOf(s)));
   const ticked = q.objectives.filter((o) => objectiveDone(o, status)).sort((a, b) => lastIndex(a) - lastIndex(b)).map((o) => o.id);
@@ -330,6 +349,29 @@ export function looksSpanish(text: string): boolean {
 /** Words a character must never say about itself (one engine runs behind every character; it is never named on screen). */
 export const ENGINE_NAMES = /\b(nokt|assistent|assistant|ki|künstliche intelligenz|chatgpt|openai|sprachmodell|computer|app|programm|roboter)\b/i;
 
+/**
+ * Dec 3 review (Rosa always Spanish): when a character's live reply is withheld (wrong language, engine named, reason given
+ * away) or does not come at all, the CHARACTER says one of these reviewed, recorded lines in its own language — never a German
+ * app hint inside a Spanish scene. `again` keeps the talk open (his words stay in the box); `done` ends it (turn limit, the
+ * engine's daily limit, no answer in time).
+ */
+export const CHARACTER_FALLBACK = {
+  es: { again: "Perdón, ¿otra vez? En español, por favor.", done: "Ahora tengo mucho trabajo. ¡Hasta luego!" },
+  de: { again: "Wie bitte? Sag es mir noch einmal.", done: "Ich muss jetzt weiterarbeiten. Bis später!" },
+  en: { again: "Sorry? Say that again, please.", done: "I have to get back to work now. See you later!" },
+} as const;
+export type CharacterFallbackKind = "again" | "done";
+
+export function characterFallbackLine(language: string, kind: CharacterFallbackKind): string {
+  const set = CHARACTER_FALLBACK[(language === "es" || language === "en" ? language : "de") as keyof typeof CHARACTER_FALLBACK];
+  return set[kind];
+}
+
+/** The steps whose character can be talked to live in the sidebar (the same rule as the map's character dock). */
+export function liveTalkStep(s: { kind: string; character?: string | null; decide?: { why?: unknown } }): boolean {
+  return !!s.character && (s.kind === "talk" || s.kind === "produce" || s.kind === "recall" || (s.kind === "decide" && !!s.decide?.why));
+}
+
 // ---------------------------------------------------------------------------
 // Debrief: place his wish against the chapter roadmap
 // ---------------------------------------------------------------------------
@@ -362,7 +404,7 @@ function subsets<T>(items: T[]): T[][] {
   return out;
 }
 
-export function questLines(m: { quest?: QuestDef; steps: StepLines[] }): QuestLine[] {
+export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters?: { id: string; language: string }[] }): QuestLine[] {
   const q = m.quest;
   if (!q) return [];
   const out: QuestLine[] = [];
@@ -385,6 +427,14 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[] }): QuestLi
         push(rc.line.replace("{es}", es.charAt(0).toUpperCase() + es.slice(1)), s.character, (s.produce!.language as "es") ?? "es", `${s.id} recast`);
       }
     }
+  }
+  // The reviewed fallback lines of every character that can be talked to live (in the character's own language and voice).
+  for (const s of m.steps) {
+    if (!liveTalkStep(s)) continue;
+    const c = m.characters?.find((x) => x.id === s.character);
+    if (!c) continue;
+    const language = (c.language === "es" || c.language === "en" ? c.language : "de") as "de" | "en" | "es";
+    for (const kind of ["again", "done"] as const) push(characterFallbackLine(language, kind), c.id, language, `character talk fallback (${kind})`);
   }
   const d = q.debrief;
   for (const t of [d.summary, d.tricky, d.trickyReply, d.next, ...Object.values(d.place), d.cliffhanger.text]) push(t, q.host, "de", "debrief");

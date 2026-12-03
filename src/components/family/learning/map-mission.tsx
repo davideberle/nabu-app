@@ -232,7 +232,7 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
           turn={nokt.talkTurn!}
           title={`Mit ${speakerChar.name} reden`}
           testId="character-live"
-          speaker={{ name: speakerChar.name, portrait: characterPortrait(speakerChar), language: (speakerChar.language as "de" | "es" | "en") ?? "de" }}
+          speaker={{ name: speakerChar.name, portrait: characterPortrait(speakerChar), language: (speakerChar.language as "de" | "es" | "en") ?? "de", id: speakerChar.id, gender: speakerChar.gender ?? null }}
           onWaitingChange={setCharWaiting}
         />
       ) : (

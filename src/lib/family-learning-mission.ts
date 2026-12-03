@@ -57,7 +57,7 @@ import type { MissionDef, MissionStep, MissionProduce, MissionQuestion, MissionT
 import type { EvidenceCategory, MissionState, Records, TypingBurst, TypingComfort, ParentSettings } from "./family-learning-state.ts";
 import { alignedLessonMetrics, TYPING_METRIC_VERSION, type AlignedLineMetrics } from "./family-learning-typing-metrics.ts";
 import { typingErrors, type TypingError, feedbackOf, updateSpacingFocus } from "./family-learning-feedback.ts";
-import { characterGender } from "./family-voice-registry.ts";
+import { characterGender, type StoryGender } from "./family-voice-registry.ts";
 import { assessSpacing, flagSpacing, markSpacing, evaluateRevision, type SpacingFlag } from "./family-learning-writing.ts";
 import type { MissionPart, MissionHint, MissionLine, MissionDiagram, MissionGrid, MissionDecide, MissionCounters, MissionEffect } from "./family-learning-mission-spec.ts";
 import { validateTutorOutcome, type TutorDispatch, type TutorOutcomeRecord } from "./family-learning-tutor-outcome.ts";
@@ -2490,7 +2490,8 @@ export type MissionView = {
   theme: MissionDef["theme"];
   places: MissionDef["map"]["places"];
   paths: MissionDef["map"]["paths"];
-  characters: MissionDef["characters"];
+  /** Each with its story-voice gender (null for assistants). */
+  characters: (MissionDef["characters"][number] & { gender?: StoryGender | null })[];
   /** Nov 8 arcs: the story's other character, shown on every scene. */
   companion: MissionDef["companion"] | null;
   position: string;

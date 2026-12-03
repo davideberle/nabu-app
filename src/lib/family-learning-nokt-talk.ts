@@ -27,7 +27,7 @@
 // as the app's, never as Nokt.
 // ---------------------------------------------------------------------------
 
-import { ENGINE_NAMES, looksSpanish } from "./family-learning-quest.ts";
+import { characterFallbackLine, ENGINE_NAMES, looksSpanish, type CharacterFallbackKind } from "./family-learning-quest.ts";
 import { sha256Hex } from "./family-learning-hash.ts";
 import type { LearningContent, VisitId } from "./family-learning-content.ts";
 import type { MissionState, Records } from "./family-learning-state.ts";
@@ -84,6 +84,8 @@ export type NoktTalkTurn = {
   reason?: string;
   /** Nov 18 (strict writing): the reviewed app line shown instead, when it depends on the app's check of his version. */
   appLine?: string;
+  /** Quest frame (Dec 3 review): `appLine` is the CHARACTER's reviewed fallback line (its language, recorded voice), not an app hint. */
+  fallback?: CharacterFallbackKind;
   /** Debrief: the app phase this Nokt line was produced in (the next-interest question is `naechstes`). */
   phase?: string;
   provenance?: { model: string; runId: string } | null;
@@ -934,7 +936,14 @@ export function applyNoktTalk(state: MissionState, action: NoktTalkAction, env: 
           }
         }
       }
-      session.turns.push({ turnId: dispatch.turnId, role: "nokt", text: shown ? parsed!.say : action.reply.slice(0, 600), ...(shown ? { intent: parsed!.intent } : {}), origin, shown, ...(reason ? { reason } : {}), ...(appLine ? { appLine } : {}), phase: dispatch.phase, provenance: origin === "verified" ? provenanceOf(env.receipt ?? null) : null, at: env.nowIso });
+      // Quest frame (Dec 3 review): a withheld or missing character reply is the character's own reviewed line, in its language.
+      let fallback: CharacterFallbackKind | null = null;
+      if (!shown && session.purpose === "character") {
+        const guard = characterGuardOf(where);
+        fallback = reason === "no-reply-attempts_exhausted" || dispatch.phase === "schliessen" ? "done" : "again";
+        appLine = characterFallbackLine(guard?.language ?? "de", fallback);
+      }
+      session.turns.push({ turnId: dispatch.turnId, role: "nokt", text: shown ? parsed!.say : action.reply.slice(0, 600), ...(shown ? { intent: parsed!.intent } : {}), origin, shown, ...(reason ? { reason } : {}), ...(appLine ? { appLine } : {}), ...(fallback ? { fallback } : {}), phase: dispatch.phase, provenance: origin === "verified" ? provenanceOf(env.receipt ?? null) : null, at: env.nowIso });
       if (session.turns.length > MAX_TURNS_PER_SESSION) session.turns = session.turns.slice(-MAX_TURNS_PER_SESSION);
       // Nokt's reaction to his sentence is help for the revision: recorded on the step in the same write as the line.
       if (shown && session.purpose === "writing" && where.ok && where.step && where.run) {
@@ -942,7 +951,7 @@ export function applyNoktTalk(state: MissionState, action: NoktTalkAction, env: 
         if (r && !r.support.some((x) => x.kind === "nokt-writing")) r.support.push({ kind: "nokt-writing", at: env.nowIso, detail: dispatch.turnId });
       }
       supportRow(records, env, session.visit, "talk-reply", { purpose: session.purpose, session: session.id, turnId: dispatch.turnId, origin, shown, ...(shown ? { text: parsed!.say, intent: parsed!.intent } : { reason }), help: shown && session.purpose === "writing" }, where.ok && where.step ? `${where.def!.id}/${where.step.id}` : null);
-      result = shown ? { shown: true, say: parsed!.say, intent: parsed!.intent, phase: dispatch.phase, ended: talkEnded(parsed!.intent, dispatch.phase) || writingDone } : { shown: false, reason, line: appLine ?? talkAppLine(session.purpose, dispatch.opener, reason, dispatch.phase), ...(writingDone ? { ended: true } : {}) };
+      result = shown ? { shown: true, say: parsed!.say, intent: parsed!.intent, phase: dispatch.phase, ended: talkEnded(parsed!.intent, dispatch.phase) || writingDone } : { shown: false, reason, line: appLine ?? talkAppLine(session.purpose, dispatch.opener, reason, dispatch.phase), ...(fallback ? { fallback, ...(fallback === "done" ? { ended: true } : {}) } : {}), ...(writingDone ? { ended: true } : {}) };
       break;
     }
     case "close": {
@@ -1001,7 +1010,7 @@ export function talkAppLine(purpose: NoktTalkPurpose, opener: boolean, reason: s
 // View (the child's own persisted conversation for the page; labels by origin only)
 // ---------------------------------------------------------------------------
 
-export type NoktTalkLineView = { role: "child" | "nokt" | "app"; text: string; via?: string; at: string };
+export type NoktTalkLineView = { role: "child" | "nokt" | "app"; text: string; via?: string; at: string; /** The character's reviewed fallback line (recorded; never the engine's words). */ reviewed?: true };
 export type NoktTalkSessionView = { id: string; purpose: NoktTalkPurpose; page: string; closed: boolean; lines: NoktTalkLineView[]; phase: string | null; /** Nokt has said its last line (or the turn limit is reached): nothing more is awaited from him. */ ended: boolean };
 
 export function talkLines(session: NoktTalkSession): NoktTalkLineView[] {
@@ -1009,6 +1018,7 @@ export function talkLines(session: NoktTalkSession): NoktTalkLineView[] {
   for (const t of session.turns) {
     if (t.role === "child") out.push({ role: "child", text: t.text, via: t.via, at: t.at });
     else if (t.shown) out.push({ role: "nokt", text: t.text, at: t.at });
+    else if (t.fallback && t.appLine) out.push({ role: "nokt", text: t.appLine, at: t.at, reviewed: true });
     else {
       const d = session.dispatches.find((x) => x.turnId === t.turnId);
       out.push({ role: "app", text: t.appLine ?? talkAppLine(session.purpose, !!d?.opener, t.reason ?? null, d?.phase ?? null), at: t.at });

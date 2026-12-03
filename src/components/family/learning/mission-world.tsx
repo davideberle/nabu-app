@@ -47,6 +47,7 @@ import { MissionWorldChanges } from "./mission-world-changes";
 import type { WorldMarker } from "./expedition-world";
 import { useStorySpeech } from "./narration";
 import { QuestPicture } from "./quest-pictures";
+import { questTaskPanel } from "@/lib/family-learning-quest";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
 
 // The one palette of the mission (shared with the island chips): parchment, bark, ink, sea, signal.
@@ -400,6 +401,36 @@ export function MissionWorld({ child, view, mission, markers, busy, act, speech,
   const here = standing ? mission.steps.filter((s) => mission.here.includes(s.id)) : [];
   const available = mission.steps.filter((s) => s.status === "available" || s.status === "active");
   const placesWithWork = new Set(available.map((s) => s.place));
+  // Dec 3 review: in a quest the task panel is grouped by the objectives (non-quest missions keep the flat list).
+  const questPanel = mission.quest ? questTaskPanel(mission.quest.objectives, available.map((s) => s.id)) : null;
+  // Steps outside the objectives: on top only before the quest starts (the briefing); otherwise below — «Nebenbei» while
+  // objectives are open, «Zum Schluss» once all are ticked — so nothing competes with the current objective.
+  const looseFirst = !!questPanel && questPanel.groups.every((g) => g.state === "locked") && questPanel.done === 0;
+  const byId = (id: string) => available.find((s) => s.id === id)!;
+  const stepItem = (s: (typeof available)[number]) => (
+      <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2" style={{ borderColor: "#d6c3a3", background: "#fffdf6" }} data-testid={`quest-${s.id}`}>
+        <span className="text-base">
+          <span className="font-semibold">{s.title}</span> <span className="text-sm">· {placeOf(s.place).label}</span>
+          {s.status === "active" ? <span className="ml-2 rounded-full px-2 text-xs font-bold text-white" style={{ background: SIGNAL }}>angefangen</span> : null}
+        </span>
+        <button
+          type="button"
+          className={btn}
+          style={btnSecondaryStyle}
+          disabled={busy || walker.walking}
+          onClick={() => {
+            if (walker.node === s.place && mission.position === s.place) void act({ a: "open", step: s.id });
+            else {
+              walker.walkTo(s.place);
+              onWalk?.();
+            }
+          }}
+          data-testid={`go-${s.id}`}
+        >
+          {walker.node === s.place && mission.position === s.place ? "Starten" : "Hingehen"}
+        </button>
+      </li>
+  );
 
   // Enter opens the step where the avatar stands (keyboard-only play).
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -606,10 +637,10 @@ export function MissionWorld({ child, view, mission, markers, busy, act, speech,
           <section className={cn(card, "p-4")} style={cardStyle} aria-labelledby="mw-quest" data-testid="quest-log">
             <div className="flex items-baseline justify-between gap-3">
               <h2 id="mw-quest" className="text-lg font-bold">
-                Auftrag: {mission.title}
+                {questPanel ? `Quest: ${mission.quest!.name}` : `Auftrag: ${mission.title}`}
               </h2>
               <span className="text-sm font-semibold" data-testid="mission-progress">
-                {mission.progress.resolved} von {mission.progress.required} erledigt
+                {questPanel ? (questPanel.goal ? `Ziel ${questPanel.goal} von ${questPanel.total}` : `Alle ${questPanel.total} Ziele geschafft`) : `${mission.progress.resolved} von ${mission.progress.required} erledigt`}
               </span>
             </div>
             {mission.canFinish ? (
@@ -620,32 +651,33 @@ export function MissionWorld({ child, view, mission, markers, busy, act, speech,
                 </button>
               </div>
             ) : (
+              questPanel ? (
+                <div className="mt-2 grid gap-2" data-testid="quest-objectives">
+                  {questPanel.loose.length && looseFirst ? <ul className="grid gap-2" data-testid="quest-items">{questPanel.loose.map((id) => stepItem(byId(id)))}</ul> : null}
+                  <ol className="grid gap-2">
+                    {questPanel.groups.map((g, i) => (
+                      <li key={g.id} className="rounded-2xl border px-3 py-2" style={{ borderColor: g.state === "current" ? SIGNAL : "#d6c3a3", background: g.state === "locked" ? "#f4efe6" : "#fffdf6", opacity: g.state === "locked" ? 0.75 : 1 }} data-testid={`objective-${g.id}`} data-state={g.state}>
+                        <p className="text-base">
+                          <span aria-hidden className="mr-2">{g.state === "done" ? "✓" : g.state === "locked" ? "🔒" : "▶"}</span>
+                          <span className="font-semibold">Ziel {i + 1}: {g.label}</span>
+                          {g.state === "done" ? <span className="ml-2 text-sm">geschafft</span> : g.state === "locked" ? <span className="ml-2 text-sm">kommt später</span> : null}
+                        </p>
+                        {g.state === "current" ? <ul className="mt-2 grid gap-2" data-testid={`objective-steps-${g.id}`}>{g.steps.map((id) => stepItem(byId(id)))}</ul> : null}
+                      </li>
+                    ))}
+                  </ol>
+                  {questPanel.loose.length && !looseFirst ? (
+                    <div className="grid gap-2" data-testid={questPanel.goal === null ? "quest-finale" : "quest-side"}>
+                      <p className="text-base font-semibold">{questPanel.goal === null ? "Zum Schluss" : "Nebenbei"}</p>
+                      <ul className="grid gap-2" data-testid="quest-items">{questPanel.loose.map((id) => stepItem(byId(id)))}</ul>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
               <ul className="mt-2 grid gap-2" data-testid="quest-items">
-                {available.map((s) => (
-                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2" style={{ borderColor: "#d6c3a3", background: "#fffdf6" }} data-testid={`quest-${s.id}`}>
-                    <span className="text-base">
-                      <span className="font-semibold">{s.title}</span> <span className="text-sm">· {placeOf(s.place).label}</span>
-                      {s.status === "active" ? <span className="ml-2 rounded-full px-2 text-xs font-bold text-white" style={{ background: SIGNAL }}>angefangen</span> : null}
-                    </span>
-                    <button
-                      type="button"
-                      className={btn}
-                      style={btnSecondaryStyle}
-                      disabled={busy || walker.walking}
-                      onClick={() => {
-                        if (walker.node === s.place && mission.position === s.place) void act({ a: "open", step: s.id });
-                        else {
-                          walker.walkTo(s.place);
-                          onWalk?.();
-                        }
-                      }}
-                      data-testid={`go-${s.id}`}
-                    >
-                      {walker.node === s.place && mission.position === s.place ? "Starten" : "Hingehen"}
-                    </button>
-                  </li>
-                ))}
+                {available.map((s) => stepItem(s))}
               </ul>
+              )
             )}
             <p className="mt-3 text-sm">Pfeiltasten: gehen · Enter: sprechen · Tippen auf die Karte: dorthin gehen</p>
           </section>

@@ -2,7 +2,7 @@
 // Dec 3 (quest frame): seeds an ISOLATED local learning database for the Visit 12 «Flips Speiseplan» render checks. A FICTIONAL
 // Santiago (Visits 1–11 finished, typing lesson 9, keyboard confirmed, turtle «Flip») is played up to the named point by the real
 // engine (src/lib/family-learning-visit12-walk.ts); nothing is copied from a real record, nothing leaves /tmp.
-//   node scripts/visit12-seed.mjs --dir /tmp/<db-dir> --point briefing|card|tick|rosa|write|complete|debrief
+//   node scripts/visit12-seed.mjs --dir /tmp/<db-dir> --point briefing|card|tick|map|why|plastic|rosa|write|complete|debrief
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@libsql/client";
@@ -27,7 +27,9 @@ const states = {
   briefing: () => m(walkVisit12("right", env, { until: "Q1-BRIEFING", seed: flipName }).state, { a: "open", step: "Q1-BRIEFING" }),
   card: () => walkVisit12("right", env, { until: "Q2-ARTEN", seed: flipName }).state,
   tick: () => at("Q3H-GREEN", "pond", "Q3H-GREEN"),
+  map: () => walkVisit12("right", env, { until: "Q4-FOOD", seed: flipName }).state,
   why: () => at("Q4-FOOD", "pond", "Q4-FOOD"),
+  plastic: () => at("Q5-PLASTIC", "pond", "Q5-PLASTIC"),
   rosa: () => at("Q10-ROSA", "shop", "Q10-ROSA"),
   write: () => at("Q16-AKTE", "pond", "Q16-AKTE"),
   complete: () => walkVisit12("mixed", env, { finish: false, seed: flipName }).state,

@@ -14060,22 +14060,22 @@
             "options": [
               {
                 "id": "bag",
-                "label": "Ding A",
+                "label": "Bild A",
                 "viable": true,
                 "picture": "photo-plastic-bags",
                 "feedback": "Richtig gesehen: Das ist ein Plastiksack."
               },
               {
                 "id": "jelly",
-                "label": "Ding B",
+                "label": "Bild B",
                 "viable": false,
                 "picture": "photo-barrel-jellyfish",
-                "feedback": "Das ist eine echte Qualle. Die schadet Flip nicht. Schau auf die Ränder und das Licht beim anderen Ding."
+                "feedback": "Das ist eine echte Qualle. Die schadet Flip nicht. Schau auf die Ränder und das Licht auf dem anderen Bild."
               }
             ],
             "why": {
               "character": "planner",
-              "prompt": "Warum würde Ding A Flip schaden?",
+              "prompt": "Warum würde das Ding auf Bild A Flip schaden?",
               "reasons": [
                 "plastik",
                 "sack",
@@ -14098,11 +14098,11 @@
                 "giftig"
               ],
               "nudges": [
-                "Schau genau hin: Was ist Ding A wirklich?",
+                "Schau genau hin: Was ist auf Bild A wirklich?",
                 "Was passiert, wenn Flip es frisst?"
               ],
               "accepted": "Genau. Plastik kann Flip nicht verdauen, und es sieht aus wie eine Qualle.",
-              "without": "Ding A ist ein Plastiksack. Warum er gefährlich ist, hörst du gleich.",
+              "without": "Auf Bild A ist ein Plastiksack. Warum er gefährlich ist, hörst du gleich.",
               "maxTries": 3
             }
           }

@@ -10,8 +10,8 @@ import { applyLearningOp, buildChildView, nextVisitAvailability, type MissionSta
 import { buildParentReview, visitLabel } from "./family-learning-summary.ts";
 import { checkQuestionNumbers, listeningNumbersProblems } from "./family-learning-question-numbers.ts";
 import { checkWritingTask, writingTaskState } from "./family-learning-writing-task.ts";
-import { applyReason, bookQuest, checkQuest, ENGINE_NAMES, looksSpanish, placeWish, questLines, questView, reasonGiven, reasonLabel, recastLine, shuffled, shuffleSeed, type QuestDef, type ReasonSpec, type RecastSpec } from "./family-learning-quest.ts";
-import { checkTalkReply, debriefChoice, talkStateOf, NOKT_TALK_MAX_CHILD_TURNS, NOKT_TALK_PURPOSES, talkContext, talkPage, talkSystemPrompt } from "./family-learning-nokt-talk.ts";
+import { applyReason, bookQuest, CHARACTER_FALLBACK, characterFallbackLine, checkQuest, ENGINE_NAMES, questTaskPanel, looksSpanish, placeWish, questLines, questView, reasonGiven, reasonLabel, recastLine, shuffled, shuffleSeed, type QuestDef, type ReasonSpec, type RecastSpec } from "./family-learning-quest.ts";
+import { checkTalkReply, debriefChoice, noktTalkView, talkStateOf, NOKT_TALK_MAX_CHILD_TURNS, NOKT_TALK_PURPOSES, talkContext, talkPage, talkSystemPrompt } from "./family-learning-nokt-talk.ts";
 import { storyCatalog, catalogKey } from "./family-learning-narration.ts";
 import { resolveObjective } from "./family-learning-skill-map.ts";
 import { WORLDS } from "./family-home-map.ts";
@@ -261,7 +261,7 @@ describe("A2 the sidebar belongs to the character (screen source)", () => {
     ok(/const enabled = nokt\.mode !== "unavailable" && !quest;/.test(map), "no Nokt dock in a quest");
     ok(/sceneWaiting=\{charSpeaking \|\| charWaiting\}/.test(map), "«Weiter» waits while the character answers");
     const talk = src("components/family/learning/nokt-talk.tsx");
-    ok(/const who = speaker\?\.name \?\? "Nokt"/.test(talk) && /ist gerade beschäftigt/.test(talk) && /speaker: speaker \? "character" : "nokt"/.test(talk));
+    ok(/const who = speaker\?\.name \?\? "Nokt"/.test(talk) && /if \(speaker\) characterLine\("again"\)/.test(talk) && /speaker: speaker \? "character" : "nokt"/.test(talk));
   });
 });
 
@@ -524,5 +524,165 @@ describe("recordings: released lines unchanged; every new line listed for LINES.
     const added = (() => { const old = new Set(storyCatalog(s10, "santiago").map(catalogKey)); return storyCatalog(s11, "santiago").filter((l) => !old.has(catalogKey(l))); })();
     ok(added.length > 0);
     for (const l of added) ok(["de-male", "es-male", "es-female", "en-female", "de-female"].includes(l.slot ?? ""), `${l.slot}: ${l.text}`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Dec 3 review round: (1) a withheld or missing character reply is the character's own reviewed line in its language; (2) the
+// map's task panel is grouped by the objectives in a quest; (3) «Bild A / Bild B».
+// ---------------------------------------------------------------------------------------------------------------------------
+describe("review 1: a withheld or missing character reply stays in character and in the scene's language", () => {
+  const rosaTalk = () => {
+    const env = makeEnv();
+    let s = walkVisit12("right", env, { until: "Q10-ROSA" }).state;
+    s = applyLearningOp(s, { op: "mission", action: { a: "arrive", place: "shop" } }, env).state;
+    s = applyLearningOp(s, { op: "mission", action: { a: "open", step: "Q10-ROSA" } }, env).state;
+    const talkEnv = { ...env, tutorAvailable: true };
+    const dispatch = (turnId: string, text: string) => {
+      s = applyLearningOp(s, { op: "nokt-talk", action: { a: "dispatch", purpose: "character", sessionId: "sess-rosa-0002", turnId, text, via: "typed" } } as never, talkEnv).state;
+      return talkStateOf(s).sessions.find((x) => x.dispatches.some((d) => d.turnId === turnId))!.dispatches.find((x) => x.turnId === turnId)!;
+    };
+    const reply = (turnId: string, text: string, reply: string) => {
+      const d = dispatch(turnId, text);
+      const receipt = { sub: "santiago", sid: "learn", key: turnId, req: d.reqHash, res: sha256Hex(reply), iat: 1_800_000_000, mdl: "fake-fixture", run: "fake-run" };
+      const out = applyLearningOp(s, { op: "nokt-talk", action: { a: "reply", turnId, reply } } as never, { ...talkEnv, tutorReceipt: receipt } as never);
+      s = out.state;
+      return out.result as { shown?: boolean; reason?: string; line?: string; fallback?: string; ended?: boolean };
+    };
+    const noReply = (turnId: string, text: string, code: string) => {
+      dispatch(turnId, text);
+      const out = applyLearningOp(s, { op: "nokt-talk", action: { a: "reply", turnId, reply: "", noReply: code } } as never, talkEnv as never);
+      s = out.state;
+      return out.result as { shown?: boolean; reason?: string; line?: string; fallback?: string; ended?: boolean };
+    };
+    const view = () => ({ nokt: { talk: noktTalkView(s, s11) } });
+    return { reply, noReply, view, state: () => s };
+  };
+  const say = (t: string) => JSON.stringify({ v: 1, say: t, intent: "ask", outcome: null });
+
+  it("Rosa's German reply is withheld and Rosa says her reviewed Spanish line instead — never a German app hint", () => {
+    const t = rosaTalk();
+    const r = t.reply("turn-rosa-0101", "Sechs Beutel", say("Ja, sechs Beutel sind gut?"));
+    equal(r.shown, false);
+    equal(r.reason, "wrong-language");
+    equal(r.fallback, "again");
+    equal(r.line, CHARACTER_FALLBACK.es.again);
+    ok(looksSpanish(r.line!), r.line);
+    ok(!/schau oben|hinweis/i.test(r.line!));
+    const turn = talkStateOf(t.state()).sessions.find((x) => x.purpose === "character")!.turns.at(-1)!;
+    equal(turn.shown, false, "the withheld words are kept for the parent, never shown");
+    equal(turn.fallback, "again");
+  });
+  it("the same when the engine names itself, and when there is no reply at all (his words go back into the box)", () => {
+    const t = rosaTalk();
+    const a = t.reply("turn-rosa-0102", "Wer bist du?", say("Soy Nokt, tu asistente."));
+    equal(a.reason, "names-engine");
+    equal(a.line, CHARACTER_FALLBACK.es.again);
+    const b = t.noReply("turn-rosa-0103", "Hola", "unreachable");
+    equal(b.reason, "no-reply-unreachable");
+    equal(b.line, CHARACTER_FALLBACK.es.again);
+    equal(b.ended, undefined, "the talk stays open");
+  });
+  it("the engine's daily limit ends the talk with her Spanish goodbye", () => {
+    const t = rosaTalk();
+    const r = t.noReply("turn-rosa-0104", "Hola", "attempts_exhausted");
+    equal(r.fallback, "done");
+    equal(r.line, CHARACTER_FALLBACK.es.done);
+    equal(r.ended, true);
+  });
+  it("the persisted conversation shows the line as Rosa's own (reviewed), not as «Hinweis der App»", () => {
+    const t = rosaTalk();
+    t.reply("turn-rosa-0105", "Sechs Beutel", say("Ja, sechs Beutel sind gut?"));
+    const session = (t.view().nokt?.talk?.sessions ?? []).find((x) => x.page === "visit:v13:character:Q10-ROSA");
+    ok(session, "the character session is in the child view");
+    const last = session!.lines.at(-1)!;
+    deepEqual([last.role, last.text, last.reviewed], ["nokt", CHARACTER_FALLBACK.es.again, true]);
+    ok(!session!.lines.some((l) => l.role === "app"));
+  });
+  it("each language has its own reviewed pair; Herr Baumann's is German, June's English, Dr. Mateo's and Rosa's Spanish", () => {
+    for (const lang of ["de", "es", "en"] as const) for (const kind of ["again", "done"] as const) equal(characterFallbackLine(lang, kind), CHARACTER_FALLBACK[lang][kind]);
+    ok(looksSpanish(CHARACTER_FALLBACK.es.again) && looksSpanish(CHARACTER_FALLBACK.es.done));
+    for (const l of [CHARACTER_FALLBACK.de.again, CHARACTER_FALLBACK.de.done]) ok(!looksSpanish(l) && !ENGINE_NAMES.test(l), l);
+    for (const set of Object.values(CHARACTER_FALLBACK)) for (const l of Object.values(set)) ok(!ENGINE_NAMES.test(l), l);
+  });
+  it("the fallback lines of every character that can be talked to live are catalogued in that character's voice slot", () => {
+    const cat = storyCatalog(s11, "santiago");
+    const has = (text: string, slot: string) => cat.some((l) => l.text === text && l.slot === slot);
+    ok(has(CHARACTER_FALLBACK.es.again, "es-female") && has(CHARACTER_FALLBACK.es.done, "es-female"), "Rosa");
+    ok(has(CHARACTER_FALLBACK.de.again, "de-male") && has(CHARACTER_FALLBACK.de.done, "de-male"), "Herr Baumann");
+    const fb = questLines(flip as never).filter((l) => l.where.startsWith("character talk fallback"));
+    deepEqual(fb.map((l) => `${l.speaker}:${l.language}`).sort(), ["planner:de", "planner:de", "supplier:es", "supplier:es"]);
+  });
+  it("the sidebar speaks a reviewed line only from its recording and never shows the old German failure line (screen source)", () => {
+    const talk = src("components/family/learning/nokt-talk.tsx");
+    ok(!/ist gerade beschäftigt/.test(talk), "no German failure line for a character");
+    ok(/if \(reviewed\) \{\s*if \(speaker\?\.id\) await storySpeech\(text, speaker\.language, speaker\.id\);\s*return;/.test(talk), "recording only");
+    ok(/onClick=\{\(\) => void say\(t\.text, !!t\.reviewed\)\}/.test(talk), "«Nochmal anhören» replays the recording too");
+    ok(/r\.fallback && typeof r\.line === "string"\) return \{ kind: "shown", say: r\.line, ended: r\.ended === true, reviewed: true/.test(src("app/family/(shell)/learn/mission/client.tsx")));
+    ok(/id: speakerChar\.id, gender: speakerChar\.gender \?\? null/.test(src("components/family/learning/map-mission.tsx")));
+  });
+});
+
+describe("review 2: in a quest the map's task panel is grouped by the objectives («Ziel 2 von 5»)", () => {
+  const panelAt = (until?: string) => {
+    const w = walkVisit12("right", makeEnv(), until ? { until } : { finish: false });
+    const m = buildMissionView(w.state, s11, "v13")!;
+    const open = m.steps.filter((x) => x.status === "available" || x.status === "active").map((x) => x.id);
+    return { p: questTaskPanel(m.quest!.objectives, open), open };
+  };
+  it("before the briefing: the briefing is a loose item, every objective is locked, «Ziel 1 von 5»", () => {
+    const env = makeEnv();
+    const m = buildMissionView(startedSantiago(env), s11, "v13")!;
+    const p = questTaskPanel(m.quest!.objectives, m.steps.filter((x) => x.status === "available" || x.status === "active").map((x) => x.id));
+    deepEqual(p.loose, ["Q1-BRIEFING"]);
+    deepEqual(p.groups.map((g) => g.state), ["locked", "locked", "locked", "locked", "locked"]);
+    deepEqual([p.goal, p.total], [1, 5]);
+  });
+  it("after the first objective: it is ticked and collapsed, the second is open with its steps, the rest are locked titles", () => {
+    const { p, open } = panelAt("Q4-FOOD");
+    deepEqual(p.groups.map((g) => g.state), ["done", "current", "locked", "locked", "locked"]);
+    deepEqual(p.groups[0].steps, []);
+    ok(p.groups[1].steps.includes("Q4-FOOD"));
+    for (const g of p.groups.filter((x) => x.state === "locked")) deepEqual(g.steps, []);
+    deepEqual([p.goal, p.done, p.total], [2, 1, 5]);
+    // every open step is reachable from the panel (none hidden under a locked title)
+    deepEqual([...p.groups.flatMap((g) => g.steps), ...p.loose].sort(), [...open].sort());
+  });
+  it("every point of a whole visit: each open step is shown somewhere; locked objectives never hide one", () => {
+    for (const mode of ["right", "wrong", "mixed"] as const) {
+      for (const until of ["Q2-ARTEN", "Q4-FOOD", "Q6-GRAMS", "Q8-WEEK", "Q10-ROSA", "Q13-CHART", "Q14-BOMBA", "Q16-AKTE"]) {
+        const w = walkVisit12(mode, makeEnv(), { until });
+        const m = buildMissionView(w.state, s11, "v13")!;
+        const open = m.steps.filter((x) => x.status === "available" || x.status === "active").map((x) => x.id);
+        const p = questTaskPanel(m.quest!.objectives, open);
+        deepEqual([...p.groups.flatMap((g) => g.steps), ...p.loose].sort(), [...open].sort(), `${mode} ${until}`);
+        for (const g of p.groups) if (g.state === "locked") deepEqual(g.steps, [], `${mode} ${until} ${g.id}`);
+      }
+    }
+  });
+  it("after all five: «Alle 5 Ziele geschafft», the finale steps are the loose items", () => {
+    const { p } = panelAt("Q14-BOMBA");
+    deepEqual(p.groups.map((g) => g.state), ["done", "done", "done", "done", "done"]);
+    equal(p.goal, null);
+    ok(p.loose.includes("Q14-BOMBA"));
+  });
+  it("the screen: quest missions count objectives and group the steps; other missions keep the flat list and step count", () => {
+    const world = src("components/family/learning/mission-world.tsx");
+    ok(/const questPanel = mission\.quest \? questTaskPanel\(mission\.quest\.objectives, available\.map\(\(s\) => s\.id\)\) : null;/.test(world));
+    ok(/questPanel\.goal \? `Ziel \$\{questPanel\.goal\} von \$\{questPanel\.total\}` : `Alle \$\{questPanel\.total\} Ziele geschafft`/.test(world));
+    ok(/: `\$\{mission\.progress\.resolved\} von \$\{mission\.progress\.required\} erledigt`/.test(world), "non-quest count unchanged");
+    ok(/questPanel \? `Quest: \$\{mission\.quest!\.name\}` : `Auftrag: \$\{mission\.title\}`/.test(world), "non-quest title unchanged");
+    ok(/<ul className="mt-2 grid gap-2" data-testid="quest-items">\s*\{available\.map\(\(s\) => stepItem\(s\)\)\}/.test(world), "non-quest flat list unchanged");
+    ok(/const looseFirst = !!questPanel && questPanel\.groups\.every\(\(g\) => g\.state === "locked"\) && questPanel\.done === 0;/.test(world), "side tasks below the objectives once the quest runs");
+    ok(/questPanel\.goal === null \? "Zum Schluss" : "Nebenbei"/.test(world));
+  });
+});
+
+describe("review 3: the plastic-or-jellyfish pictures are «Bild A» and «Bild B»", () => {
+  it("labels and every line about them say «Bild», never «Ding A/B»", () => {
+    const step = flip.steps.find((x) => x.id === "Q5-PLASTIC")! as unknown as { decide: { options: { id: string; label: string }[]; why: ReasonSpec } };
+    deepEqual(step.decide.options.map((o) => o.label).sort(), ["Bild A", "Bild B"]);
+    ok(!/Ding [AB]\b/.test(JSON.stringify(flip)), "no «Ding A/B» anywhere in the mission");
+    ok(/Bild A/.test(step.decide.why.prompt));
   });
 });
