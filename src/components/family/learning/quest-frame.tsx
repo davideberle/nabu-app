@@ -27,6 +27,7 @@ import { characterPortrait } from "./mission-world";
 import { QuestPicture } from "./quest-pictures";
 
 import type { Act } from "./mission-world";
+import type { QuestDebriefNumbers } from "@/lib/family-learning-state";
 type Character = MissionView["characters"][number];
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-lg font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
@@ -427,7 +428,28 @@ export function QuestWrite({ active, characters, busy, act, onSpeaking }: { acti
 // Debrief conversation (replaces the end questionnaire)
 // ---------------------------------------------------------------------------
 
-export type QuestDebriefView = { quest: QuestDef; characters: Character[]; taler: number };
+export type QuestDebriefView = { quest: QuestDef; characters: Character[]; taler: number; numbers?: QuestDebriefNumbers };
+
+/** His own numbers today, computed by the app (shown, not spoken: they differ per child and visit). */
+function DebriefNumbers({ n }: { n: QuestDebriefNumbers }) {
+  const items = [
+    { label: "Ziele geschafft", value: `${n.objectives.done} von ${n.objectives.total}` },
+    { label: "Beim ersten Versuch richtig", value: `${n.firstTry} von ${n.tasks}` },
+    ...(n.reasons.total ? [{ label: "Mit Begründung", value: `${n.reasons.given} von ${n.reasons.total}` }] : []),
+    ...(n.writing ? [{ label: "Krankenakte", value: n.writing === "selbst" ? "selbst geschrieben" : "mit Hilfe geschrieben" }] : []),
+    { label: "Inselkasse", value: `${n.taler} Inseltaler` },
+  ];
+  return (
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="quest-debrief-numbers">
+      {items.map((i) => (
+        <div key={i.label} className="rounded-2xl bg-white px-3 py-2" style={{ border: "1px solid #e3e0d6" }}>
+          <dt className="text-sm font-semibold" style={{ color: "#6b6355" }}>{i.label}</dt>
+          <dd className="text-xl font-bold">{i.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function QuestDebrief({ debrief, busy, transcribe, onFinish }: { debrief: QuestDebriefView; busy: boolean; transcribe: NoktTranscribe | null; onFinish: (answers: { tricky: string; next: string; via: { tricky: "typed" | "voice"; next: "typed" | "voice" } }) => Promise<boolean> }) {
   const q = debrief.quest;
@@ -470,6 +492,7 @@ export function QuestDebrief({ debrief, busy, transcribe, onFinish }: { debrief:
           <h2 id="quest-debrief-title" className="text-2xl font-bold">{q.name}</h2>
         </div>
       </div>
+      {debrief.numbers ? <DebriefNumbers n={debrief.numbers} /> : null}
       <ol className="grid gap-2" data-testid="quest-debrief-lines">
         {lines.map((l, i) =>
           l.who === "host" ? (

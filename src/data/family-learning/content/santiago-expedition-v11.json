@@ -13418,7 +13418,7 @@
             "character": "planner"
           },
           {
-            "id": "hut",
+            "id": "beach",
             "label": "Strandhütte · Dr. Mateo am Funk",
             "x": 560,
             "y": 760,
@@ -13465,7 +13465,7 @@
         ],
         "paths": [
           [
-            "hut",
+            "beach",
             "pond"
           ],
           [
@@ -13516,7 +13516,7 @@
           "plate": "vet",
           "portrait": "/family/home-map/portrait-dr-mateo.png",
           "voice": "es-male",
-          "home": "hut"
+          "home": "beach"
         },
         {
           "id": "supplier",
@@ -14577,7 +14577,7 @@
           "version": 1,
           "kind": "listen",
           "title": "Dr. Mateo am Funk",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q7T-STATION"
@@ -14655,7 +14655,7 @@
           "version": 1,
           "kind": "solve",
           "title": "Flips Tagesportion",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q7-MATEO"
@@ -14738,7 +14738,7 @@
           "version": 1,
           "kind": "solve",
           "title": "Zuerst 2 kg",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q7-DAY"
@@ -14816,7 +14816,7 @@
           "version": 1,
           "kind": "solve",
           "title": "Wenn Flip wächst",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q7-DAY"
@@ -14894,7 +14894,7 @@
           "version": 1,
           "kind": "solve",
           "title": "Eine Woche Futter",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q7-DAY",
@@ -14980,7 +14980,7 @@
           "version": 1,
           "kind": "solve",
           "title": "Zuerst 3 Tage",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q8-WEEK"
@@ -15059,7 +15059,7 @@
           "version": 1,
           "kind": "solve",
           "title": "Zwei Wochen",
-          "place": "hut",
+          "place": "beach",
           "character": "vet",
           "requires": [
             "Q8-WEEK"

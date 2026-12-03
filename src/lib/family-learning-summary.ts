@@ -20,7 +20,8 @@ import { writingAspectLabel } from "./family-learning-writing-review.ts";
 import { mathItem, usedWordOf } from "./family-learning-content.ts";
 import type { MathAttempt, MissionState, TypingBurst, VisitRecord } from "./family-learning-state.ts";
 import type { LessonFeedback } from "./family-learning-feedback.ts";
-import { missionReport, missionVisitSummary, pendingInterest, visibleWorld } from "./family-learning-mission.ts";
+import { missionDefFor, missionReport, missionVisitSummary, pendingInterest, stepStatuses, visibleWorld } from "./family-learning-mission.ts";
+import { reasonLabel } from "./family-learning-quest.ts";
 
 // ---------------------------------------------------------------------------
 // Delayed check
@@ -527,6 +528,29 @@ export type ParentReview = {
   recommendation: VisitSummary["next"];
 };
 
+/**
+ * Quest frame (Dec 3): the parent report lines of a quest visit — objectives, the Inselkasse, every «Warum?» (with his words or
+ * «ohne Begründung»), the writing check (own or with help) and the debrief answers verbatim with where his wish was placed.
+ */
+export function questReportLines(state: MissionState, content: LearningContent, visitId: VisitId): string[] {
+  const def = missionDefFor(content, visitId);
+  const q = def?.quest;
+  const run = def ? state.missions?.[def.id] : undefined;
+  if (!def || !q || !run) return [];
+  const st = stepStatuses(def, run);
+  const done = q.objectives.filter((o) => o.steps.every((id) => ["done", "practiced", "taught", "unresolved", "not-needed"].includes(st[id] ?? ""))).length;
+  const out = [`Quest «${q.name}»: ${done} von ${q.objectives.length} Zielen${run.finishedAt ? ", abgeschlossen" : ""}. Inselkasse: ${state.island?.taler ?? q.kasse.start} Inseltaler (Spielgeld der Insel, nicht das Family-Konto).`];
+  for (const step of def.steps) {
+    const r = run.steps[step.id];
+    if (r?.reason) out.push(`Warum? ${step.id}: ${reasonLabel(r.reason)}${r.reason.tries.length ? ` — seine Worte: ${r.reason.tries.map((t) => `«${t.text}»`).join(", ")}` : ""}.`);
+    if (step.kind === "write" && r?.task?.rounds.length) out.push(`Schreiben gegen die Aufgabe ${step.id}: ${r.task.rounds.length} Fassung(en), ${r.task.modelAt ? "Mustertext gezeigt, mit Hilfe geschrieben" : "selbst geschrieben"}; letzte Fassung: «${r.task.rounds[r.task.rounds.length - 1].text}».`);
+  }
+  for (const d of (state.debriefs ?? []).filter((x) => x.visit === visitId && x.quest === q.id)) {
+    out.push(`Rückblick-Gespräch — am kniffligsten: «${d.tricky ?? ""}»; als Nächstes: «${d.next ?? ""}»${d.placement ? ` (eingeordnet: ${d.placement.kind === "unsure" ? "weiss es noch nicht" : d.placement.title ?? "andere Idee"})` : ""}.`);
+  }
+  return out;
+}
+
 export function completionIdentity(state: MissionState, visit: VisitRecord): string {
   return `${state.child}/${state.missionId}/${visit.id}/${visit.startedAt}`;
 }
@@ -630,6 +654,7 @@ export function buildParentReview(state: MissionState, content: LearningContent,
     whatHappened.push(...missionPart.whatHappened);
     if (missionPart.retrieval.length) whatHappened.push(`Wiederholen beim nächsten Mal: ${missionPart.retrieval.map((r) => `${r.step} (${r.status}${r.outcome ? ", " + r.outcome : ""})`).join("; ")}.`);
   }
+  whatHappened.push(...questReportLines(state, content, visitId));
   const spokenPages = state.pages.filter((p) => p.visit === visitId && inVisit(p.at) && p.modality === "spoken");
   if (spokenPages.length) whatHappened.push(`Logbuchseite gesprochen (${spokenPages.length}): Rechtschreibung und Leerzeichen stammen aus der Transkription, nicht vom Kind.`);
   if (state.typing.alignment && inVisit(state.typing.alignment.checkedAt)) whatHappened.push(`Tastatur-Check: ${state.typing.alignment.result === "match" ? "Eingabequelle passt zur bestätigten Tastatur" : "Eingabequelle passt NICHT — Übungen blieben gesperrt"}.`);

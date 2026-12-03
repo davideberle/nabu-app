@@ -170,7 +170,7 @@ const steps = [
     de(P, "Denk kurz nach: Warum schreiben sie auf, was übrig bleibt? Dr. Mateo sagt dir am Funk, wie viel Flip bekommt."),
   ], [de(P, "Geh zur Strandhütte. Dr. Mateo wartet am Funk.")], { picture: "photo-loggerhead-check" }),
   {
-    id: "Q7-MATEO", version: 1, kind: "listen", title: "Dr. Mateo am Funk", place: "hut", character: V, requires: ["Q7T-STATION"], required: true, objective: "listening-es-numbers",
+    id: "Q7-MATEO", version: 1, kind: "listen", title: "Dr. Mateo am Funk", place: "beach", character: V, requires: ["Q7T-STATION"], required: true, objective: "listening-es-numbers",
     intro: [de(null, "Dr. Mateo spricht Spanisch. Hör zu: Wie schwer ist Flip, und wie viel Futter bekommt er? Du kannst so oft hören, wie du willst.")],
     done: [es(V, "Muy bien. Ahora a calcular.", "Sehr gut. Jetzt wird gerechnet.")],
     adaptive: { skill: "es-listen-food", level: "normal" },
@@ -181,29 +181,29 @@ const steps = [
       { id: "grams", prompt: "Wie viel Futter für jedes Kilo, jeden Tag?", kind: "pick", options: ["2 g", "20 g", "200 g"], answer: "20 g", retryHint: "Hör auf die Zahl vor «gramos»." },
     ],
   },
-  solve("Q7-DAY", "Flips Tagesportion", "hut", V, ["Q7-MATEO"], [es(V, "Ahora calcula: ¿cuánta comida al día?", "Jetzt rechne: Wie viel Futter am Tag?")], [es(V, "¡Ochenta gramos al día! Perfecto.", "Achtzig Gramm am Tag! Perfekt.")], {
+  solve("Q7-DAY", "Flips Tagesportion", "beach", V, ["Q7-MATEO"], [es(V, "Ahora calcula: ¿cuánta comida al día?", "Jetzt rechne: Wie viel Futter am Tag?")], [es(V, "¡Ochenta gramos al día! Perfecto.", "Achtzig Gramm am Tag! Perfekt.")], {
     facts: ["Flip wiegt 4 kg.", "Für jedes Kilo: 20 g Futter am Tag."],
     parts: [part("day", "Wie viele Gramm Futter bekommt Flip am Tag?", "g", 80, "4 × 20", "Noch nicht ganz. Für jedes der 4 Kilo gibt es 20 g.", [hint("Q7-day-H1", "Für 1 kg 20 g, für 2 kg 40 g …", { prompt: "Wie viele Gramm für 2 kg?", answer: "40", unit: "g", correct: "Genau. Und für 4 kg?", wrong: "20 + 20 = 40." })], "4 × 20 = 80. Flip bekommt 80 g am Tag.")],
   }, { objective: "multiplication-rate-g-per-kg", adaptive: { skill: "day-portion", level: "normal" }, doneBy: { taught: [de(null, "Das haben wir zusammen gerechnet. Beim nächsten Mal rechnest du so etwas noch einmal selbst.")], unresolved: [de(null, "Das heben wir fürs nächste Mal auf.")] } }),
-  solve("Q7E-DAY-TWO", "Zuerst 2 kg", "hut", V, ["Q7-DAY"], [es(V, "Para un kilo, veinte gramos.", "Für ein Kilo zwanzig Gramm.")], [es(V, "Eso es. Así se calcula.", "Genau. So rechnet man das.")], {
+  solve("Q7E-DAY-TWO", "Zuerst 2 kg", "beach", V, ["Q7-DAY"], [es(V, "Para un kilo, veinte gramos.", "Für ein Kilo zwanzig Gramm.")], [es(V, "Eso es. Así se calcula.", "Genau. So rechnet man das.")], {
     facts: ["Für 1 kg: 20 g Futter am Tag."],
     parts: [part("two", "Für 1 kg sind es 20 g. Wie viele Gramm für 2 kg?", "g", 40, "2 × 20", "Noch nicht ganz. Für jedes Kilo 20 g.", [hint("Q7E-two-H1", "20 g und noch einmal 20 g.")], "2 × 20 = 40. Für 2 kg sind es 40 g.")],
   }, { objective: "multiplication-rate-g-per-kg", ...easier("Q7-DAY", "day-portion"), doneBy: { taught: [de(null, "Das haben wir zusammen gerechnet. Beim nächsten Mal rechnest du so etwas noch einmal selbst.")], unresolved: [de(null, "Das heben wir fürs nächste Mal auf.")] } }),
-  solve("Q7H-FIVE", "Wenn Flip wächst", "hut", V, ["Q7-DAY"], [es(V, "¿Y cuando pese cinco kilos?", "Und wenn er fünf Kilo wiegt?")], [es(V, "Cien gramos. ¡Muy bien!", "Hundert Gramm. Sehr gut!")], {
+  solve("Q7H-FIVE", "Wenn Flip wächst", "beach", V, ["Q7-DAY"], [es(V, "¿Y cuando pese cinco kilos?", "Und wenn er fünf Kilo wiegt?")], [es(V, "Cien gramos. ¡Muy bien!", "Hundert Gramm. Sehr gut!")], {
     facts: ["Für jedes Kilo: 20 g Futter am Tag."],
     parts: [part("five", "Profi-Frage: Wie viele Gramm Futter am Tag, wenn Flip 5 kg wiegt?", "g", 100, "5 × 20", "Noch nicht ganz. Für jedes der 5 Kilo 20 g.", [hint("Q7H-five-H1", "4 kg sind 80 g. Und noch ein Kilo dazu?")], "5 × 20 = 100. Dann bekommt Flip 100 g am Tag.")],
   }, { objective: "multiplication-rate-g-per-kg", ...harder("Q7-DAY", "day-portion"), doneBy: { taught: [de(null, "Das haben wir zusammen gerechnet. Beim nächsten Mal rechnest du so etwas noch einmal selbst.")], unresolved: [de(null, "Das heben wir fürs nächste Mal auf.")] } }),
 
   // ---------------------------------------------------------------- 8–12 · Futter für eine Woche (objective 4)
-  solve("Q8-WEEK", "Eine Woche Futter", "hut", V, ["Q7-DAY", "Q7E-DAY-TWO", "Q7H-FIVE"], [es(V, "Compren comida para una semana.", "Kauft Futter für eine Woche.")], [es(V, "Bien. Rosa vende cangrejo en la tienda.", "Gut. Rosa verkauft Krebse im Laden.")], {
+  solve("Q8-WEEK", "Eine Woche Futter", "beach", V, ["Q7-DAY", "Q7E-DAY-TWO", "Q7H-FIVE"], [es(V, "Compren comida para una semana.", "Kauft Futter für eine Woche.")], [es(V, "Bien. Rosa vende cangrejo en la tienda.", "Gut. Rosa verkauft Krebse im Laden.")], {
     facts: ["Flip bekommt 80 g am Tag.", "Eine Woche hat 7 Tage."],
     parts: [part("week", "Wie viele Gramm Futter braucht Flip in einer Woche?", "g", 560, "7 × 80", "Noch nicht ganz. Jeden der 7 Tage 80 g.", [hint("Q8-week-H1", "7 Näpfe mit je 80 g.", { prompt: "Wie viele Gramm sind 2 Tage?", answer: "160", unit: "g", correct: "Genau. Und 7 Tage?", wrong: "80 + 80 = 160." })], "7 × 80 = 560. Flip braucht 560 g in der Woche.")],
   }, { objective: "multiplication-week", adaptive: { skill: "week", level: "normal" }, picture: "bowls-7", doneBy: { taught: [de(null, "Das haben wir zusammen gerechnet. Beim nächsten Mal rechnest du so etwas noch einmal selbst.")], unresolved: [de(null, "Das heben wir fürs nächste Mal auf.")] } }),
-  solve("Q8E-THREE", "Zuerst 3 Tage", "hut", V, ["Q8-WEEK"], [es(V, "Primero tres días.", "Zuerst drei Tage.")], [es(V, "Eso es.", "Genau.")], {
+  solve("Q8E-THREE", "Zuerst 3 Tage", "beach", V, ["Q8-WEEK"], [es(V, "Primero tres días.", "Zuerst drei Tage.")], [es(V, "Eso es.", "Genau.")], {
     facts: ["Flip bekommt 80 g am Tag."],
     parts: [part("three", "Wie viele Gramm Futter braucht Flip für 3 Tage?", "g", 240, "3 × 80", "Noch nicht ganz. Jeden Tag 80 g.", [hint("Q8E-three-H1", "80, 160, …")], "3 × 80 = 240. Für 3 Tage sind es 240 g.")],
   }, { objective: "multiplication-week", ...easier("Q8-WEEK", "week"), picture: "bowls-3", doneBy: { taught: [de(null, "Das haben wir zusammen gerechnet. Beim nächsten Mal rechnest du so etwas noch einmal selbst.")], unresolved: [de(null, "Das heben wir fürs nächste Mal auf.")] } }),
-  solve("Q8H-TWO-WEEKS", "Zwei Wochen", "hut", V, ["Q8-WEEK"], [es(V, "¿Y para dos semanas?", "Und für zwei Wochen?")], [es(V, "¡Exacto!", "Genau!")], {
+  solve("Q8H-TWO-WEEKS", "Zwei Wochen", "beach", V, ["Q8-WEEK"], [es(V, "¿Y para dos semanas?", "Und für zwei Wochen?")], [es(V, "¡Exacto!", "Genau!")], {
     facts: ["Flip bekommt 80 g am Tag.", "Eine Woche hat 7 Tage."],
     parts: [part("two", "Profi-Frage: Wie viele Gramm Futter braucht Flip für 2 Wochen?", "g", 1120, "2 × 7 × 80", "Noch nicht ganz. 2 Wochen sind 14 Tage.", [hint("Q8H-two-H1", "1 Woche sind 560 g. 2 Wochen sind doppelt so viel.")], "2 × 7 × 80 = 1120. Für 2 Wochen sind es 1120 g.")],
   }, { objective: "multiplication-week", ...harder("Q8-WEEK", "week"), doneBy: { taught: [de(null, "Das haben wir zusammen gerechnet. Beim nächsten Mal rechnest du so etwas noch einmal selbst.")], unresolved: [de(null, "Das heben wir fürs nächste Mal auf.")] } }),
@@ -372,7 +372,7 @@ const steps = [
   },
 ];
 
-const PLACE_LABEL = { pond: "Teich · Herr Baumann", hut: "Strandhütte · Dr. Mateo am Funk", shop: "Hafenladen · Rosa", garden: "Garten · June", workshop: "Tipp-Werkstatt", kasse: "Inselkasse" };
+const PLACE_LABEL = { pond: "Teich · Herr Baumann", beach: "Strandhütte · Dr. Mateo am Funk", shop: "Hafenladen · Rosa", garden: "Garten · June", workshop: "Tipp-Werkstatt", kasse: "Inselkasse" };
 const mission = {
   id: "MISSION-FLIP-FOOD",
   version: 1,
@@ -388,18 +388,18 @@ const mission = {
     start: "pond",
     places: [
       { id: "pond", label: PLACE_LABEL.pond, x: 760, y: 700, kind: "place", character: P },
-      { id: "hut", label: PLACE_LABEL.hut, x: 560, y: 760, kind: "place", character: V },
+      { id: "beach", label: PLACE_LABEL.beach, x: 560, y: 760, kind: "place", character: V },
       { id: "shop", label: PLACE_LABEL.shop, x: 639, y: 640, kind: "place", character: R },
       { id: "garden", label: PLACE_LABEL.garden, x: 430, y: 395, kind: "place", character: J },
       { id: "workshop", label: PLACE_LABEL.workshop, x: 582, y: 413, kind: "place" },
       { id: "kasse", label: PLACE_LABEL.kasse, x: 1004, y: 369, kind: "place" },
       { id: "crossing", label: "Wegkreuzung", x: 900, y: 520, kind: "waypoint" },
     ],
-    paths: [["hut", "pond"], ["pond", "shop"], ["shop", "garden"], ["garden", "workshop"], ["workshop", "kasse"], ["pond", "crossing"], ["crossing", "kasse"], ["shop", "workshop"]],
+    paths: [["beach", "pond"], ["pond", "shop"], ["shop", "garden"], ["garden", "workshop"], ["workshop", "kasse"], ["pond", "crossing"], ["crossing", "kasse"], ["shop", "workshop"]],
   },
   characters: [
     { id: P, name: "Herr Baumann", role: "Planer, wohnt am Teich und hat dort seine Werkbank", language: "de", plate: "planner", voice: "de-male", home: "pond" },
-    { id: V, name: "Dr. Mateo", role: "Tierarzt in Spanien, Rosas Cousin (am Funk in der Strandhütte, spricht Spanisch)", language: "es", plate: "vet", portrait: "/family/home-map/portrait-dr-mateo.png", voice: "es-male", home: "hut" },
+    { id: V, name: "Dr. Mateo", role: "Tierarzt in Spanien, Rosas Cousin (am Funk in der Strandhütte, spricht Spanisch)", language: "es", plate: "vet", portrait: "/family/home-map/portrait-dr-mateo.png", voice: "es-male", home: "beach" },
     { id: R, name: "Rosa", role: "Verkäuferin im Hafenladen (spricht Spanisch)", language: "es", plate: "supplier", voice: "es-female", home: "shop" },
     { id: J, name: "June", role: "Gärtnerin im Garten (spricht Englisch)", language: "en", plate: "keeper", voice: "en-female", home: "garden" },
   ],

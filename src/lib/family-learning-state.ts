@@ -64,7 +64,7 @@ import { liveTutorDeferred } from "./family-learning-deferral.ts";
 import { farewellScreenLines } from "./family-learning-narration.ts";
 import { applyMissionAction, buildMissionView, fillStoryTokens, chosenGrid, chosenOption, madeStep, mapEnding, narratedWorkshopEnding, narratedWorkshopRecap, workshopEnding, workshopRecap, missionDefFor, MissionOpError, newMissionRun, pendingInterest, recordInterest, stepStatuses, storyPicture, visibleWorld, type InterestRecord, type MissionAction, type MissionRun, type MissionView } from "./family-learning-mission.ts";
 import { applyNoktTalk, noktTalkView } from "./family-learning-nokt-talk.ts";
-import { placeWish } from "./family-learning-quest.ts";
+import { objectiveDone, placeWish } from "./family-learning-quest.ts";
 import { characterGender } from "./family-voice-registry.ts";
 import { originWithoutBinding, provenanceOf, receiptOrigin as bindReceipt, type InvalidReceipt, type ReceiptInput, type VerifiedReceipt } from "./family-learning-trust.ts";
 import {
@@ -3031,7 +3031,7 @@ export type ChildView = {
   /** Content v5 (Visit 6): the running mission (stage `mission`), answer keys stripped. */
   mission: MissionView | null;
   /** Quest frame (Dec 3): at the end of a quest visit, the debrief conversation (replaces the end questionnaire). */
-  questDebrief?: { quest: import("./family-learning-quest.ts").QuestDef; characters: MissionView["characters"]; taler: number } | null;
+  questDebrief?: { quest: import("./family-learning-quest.ts").QuestDef; characters: MissionView["characters"]; taler: number; numbers: QuestDebriefNumbers } | null;
   /** Step 2 B: the home map (present only when FAMILY_HOME_MAP enables it for this child). */
   homeMap?: import("./family-home-map-view.ts").HomeMapView;
   /** Content v5 (V6-11): the next-visit question is still unanswered for this visit (asked at the next entry, never inferred). */
@@ -3121,7 +3121,28 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
 function questDebriefView(state: MissionState, content: LearningContent, visit: VisitId): ChildView["questDebrief"] {
   const def = missionDefFor(content, visit);
   if (!def?.quest) return null;
-  return { quest: def.quest, characters: def.characters.map((c) => ({ ...c, gender: characterGender(content.contentId, c) })), taler: state.island?.taler ?? def.quest.kasse.start };
+  return { quest: def.quest, characters: def.characters.map((c) => ({ ...c, gender: characterGender(content.contentId, c) })), taler: state.island?.taler ?? def.quest.kasse.start, numbers: questDebriefNumbers(def, state.missions?.[def.id] ?? null, state.island?.taler ?? def.quest.kasse.start) };
+}
+
+/** His own numbers for the debrief (shown, never spoken): computed by the app from the run, never by the character. */
+export type QuestDebriefNumbers = { objectives: { done: number; total: number }; tasks: number; firstTry: number; reasons: { given: number; total: number }; writing: "selbst" | "mit Hilfe" | null; taler: number };
+export function questDebriefNumbers(def: import("./family-learning-mission-spec.ts").MissionDef, run: MissionRun | null, taler: number): QuestDebriefNumbers {
+  const q = def.quest!;
+  const steps = run?.steps ?? {};
+  const status = run ? stepStatuses(def, run) : {};
+  const objectivesDone = q.objectives.filter((o) => objectiveDone(o, status)).length;
+  const counted = def.steps.filter((x) => ["solve", "listen", "decide", "produce", "recall"].includes(x.kind) && steps[x.id]);
+  const reasons = def.steps.filter((x) => (x.kind === "decide" && x.decide?.why) || x.kind === "talk").map((x) => steps[x.id]?.reason).filter(Boolean);
+  const write = def.steps.find((x) => x.kind === "write" && x.write?.task);
+  const writeRun = write ? steps[write.id] : null;
+  return {
+    objectives: { done: objectivesDone, total: q.objectives.length },
+    tasks: counted.length,
+    firstTry: counted.filter((x) => steps[x.id]!.outcome === "independent").length,
+    reasons: { given: reasons.filter((r) => r!.status === "given").length, total: reasons.length },
+    writing: writeRun?.status === "done" ? (writeRun.task?.modelAt ? "mit Hilfe" : "selbst") : null,
+    taler,
+  };
 }
 
 /** Optional per-request inputs of the view (follow-on): the learner's time zone, the stored reviews the progress strip may cite and the served vocabulary inventory. */
