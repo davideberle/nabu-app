@@ -41,7 +41,7 @@ export type Walk = { state: MissionState; log: { step: string; action: string; r
  * `mode` says, leave. `right`: everything right the first time. `wrong`: every first answer wrong (and every reason missing).
  * `mixed`: right except a few named misses.
  */
-export function walkVisit12(mode: Mode, env = makeEnv(), opts: { until?: string; seed?: (s: MissionState) => MissionState } = {}): Walk {
+export function walkVisit12(mode: Mode, env = makeEnv(), opts: { until?: string; seed?: (s: MissionState) => MissionState; finish?: boolean } = {}): Walk {
   let s = startedSantiago(env);
   if (opts.seed) s = opts.seed(s);
   const log: Walk["log"] = [];
@@ -147,7 +147,7 @@ export function walkVisit12(mode: Mode, env = makeEnv(), opts: { until?: string;
     if (view().active) m({ a: "leave" });
   }
   let finished = false;
-  if (!opts.until && view().canFinish) {
+  if (!opts.until && opts.finish !== false && view().canFinish) {
     m({ a: "finish" });
     finished = true;
   }

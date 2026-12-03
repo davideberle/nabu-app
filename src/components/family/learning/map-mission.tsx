@@ -25,7 +25,7 @@ import type { MissionActiveView, MissionView } from "@/lib/family-learning-missi
 import type { ChildId } from "@/lib/family-assistant-turn";
 import type { ChildSpeechPlayer } from "@/lib/family-speech";
 import type { NoktMode } from "@/lib/family-learning-nokt";
-import { MissionWorld, type Act } from "./mission-world";
+import { characterPortrait, MissionWorld, type Act } from "./mission-world";
 import type { WorldMarker } from "./expedition-world";
 import { Feedback, ListenTask, RequestTask, SolveTask, Trays, type SceneTelemetry } from "./mission-scene";
 import { PlanGrid } from "./plan-grid";
@@ -76,6 +76,14 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
   const enabled = nokt.mode !== "unavailable" && !quest;
   const skip = !!talk?.skip || !!quest;
   const [charSpeaking, setCharSpeaking] = useState(false);
+  // Quest frame (A2): the sidebar belongs to the character of the active step — one engine behind every character, never
+  // named on screen. Offered where the server offers the page (talk, a «Warum?», a request in the character's language); the
+  // app still owns facts, scoring and completion (the live talk changes nothing in the step).
+  const speakerChar = quest && active?.character ? mission.characters.find((c) => c.id === active.character) ?? null : null;
+  const characterLive = !!speakerChar && nokt.mode !== "unavailable" && !!nokt.talkTurn && active?.status === "active" && (active.kind === "talk" || active.kind === "produce" || active.kind === "recall" || (active.kind === "decide" && !!active.reason));
+  const charPage = characterLive ? `visit:${visitId}:character:${active!.id}` : null;
+  const [charOpen, setCharOpen] = useState<string | null>(null);
+  const [charWaiting, setCharWaiting] = useState(false);
   const welcomeDue = enabled && !skip && talk?.welcome === "due" && nokt.intentionalEntry;
   const [open, setOpen] = useState<"none" | "welcome" | "page">(welcomeDue ? "welcome" : "none");
   // Nov 18: what the open conversation is doing (speaking / waiting / idle) and its session, for the close telemetry.
@@ -208,7 +216,33 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
   const welcomeSession = sessionFor(talk, "welcome", `visit:${visitId}:welcome`);
   const welcomeGateOpen = welcomeReady || !(enabled && nokt.talkTurn) || !!welcomeSession?.lines.some((l) => l.role !== "child");
   const welcomeGate = open === "welcome";
-  const dock: ReactNode = writingLive && writePage ? (
+  const charSession = charPage ? sessionFor(talk, "character", charPage) : null;
+  const characterDock: ReactNode = characterLive && speakerChar && charPage ? (
+    <aside className="order-first grid max-h-[calc(100dvh-2rem)] content-start gap-3 overflow-y-auto md:sticky md:top-4 md:order-none" data-testid="character-sidebar" data-character={speakerChar.id}>
+      {charOpen === charPage ? (
+        <NoktTalk
+          key={`character:${charPage}`}
+          child={child}
+          purpose="character"
+          sessionId={charSession && !charSession.closed ? charSession.id : null}
+          initialLines={charSession?.lines ?? []}
+          opener={false}
+          speech={speech}
+          transcribe={nokt.transcribe}
+          turn={nokt.talkTurn!}
+          title={`Mit ${speakerChar.name} reden`}
+          testId="character-live"
+          speaker={{ name: speakerChar.name, portrait: characterPortrait(speakerChar), language: (speakerChar.language as "de" | "es" | "en") ?? "de" }}
+          onWaitingChange={setCharWaiting}
+        />
+      ) : (
+        <button type="button" className={btn} style={secondary} onClick={() => setCharOpen(charPage)} data-testid="character-open">
+          Mit {speakerChar.name} reden
+        </button>
+      )}
+    </aside>
+  ) : null;
+  const dock: ReactNode = characterDock ? characterDock : writingLive && writePage ? (
     <aside className="order-first grid max-h-[calc(100dvh-2rem)] content-start gap-3 overflow-y-auto md:sticky md:top-4 md:order-none" data-testid="nokt-sidebar" data-dock="writing">
       <NoktTalk key={writePage} child={child} purpose="writing" sessionId={writingSession && !writingSession.closed ? writingSession.id : null} initialLines={writingSession?.lines ?? []} opener={!writingSession} ended={!!writingSession?.ended} blocking waitingLine="Gib mir ein paar Sekunden …" speech={speech} transcribe={nokt.transcribe} turn={nokt.talkTurn!} title={active?.write?.plural ? "Nokt liest deine Sätze" : "Nokt liest deinen Satz"} testId="nokt-writing" onEnded={endWriting} onLine={(l) => { if (l.role !== "child") { setWritingAnsweredFor(writePage); if (strict) setWritingHold(writePage); } }} telemetry={nokt.telemetry ?? null} sentenceKey={strict?.unsent && (strict.versions > 1 || !!writingSession) ? `v${strict.versions}` : null} onWaitingChange={setWritingAnswering} />
     </aside>
@@ -249,7 +283,7 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
         act={act}
         renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering, onCharacterSpeaking: setCharSpeaking })}
         sceneLocked={writingLive || (!!strict && active?.status === "active")}
-        sceneWaiting={charSpeaking}
+        sceneWaiting={charSpeaking || charWaiting}
       />
       {welcomeGate ? (
         <div className="absolute inset-0 z-30 grid place-items-center rounded-3xl bg-white/60 p-6 backdrop-blur-[2px]" data-testid="welcome-gate" aria-hidden>
@@ -284,7 +318,9 @@ function QuestOverlays({ quest, mission, visitKey, busy, act }: { quest: NonNull
     if (!toast && onMap && fresh.length) setToast(fresh[0]);
   }, [toast, onMap, fresh]);
   if (!onMap) return null;
-  if (quest.briefed && !cardSeen && !quest.complete) {
+  // The card opens the quest: shown once after the briefing, never again once an objective is ticked (a reopened app mid-quest
+  // goes straight to the map and its quest log).
+  if (quest.briefed && !cardSeen && !quest.complete && quest.ticked.length === 0) {
     return <QuestCard quest={quest} characters={mission.characters} onAccept={() => { window.sessionStorage.setItem(cardKey, "1"); setCardSeen(true); }} />;
   }
   if (toast) {

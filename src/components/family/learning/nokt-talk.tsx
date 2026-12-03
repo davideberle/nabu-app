@@ -70,6 +70,7 @@ export function NoktTalk({
   activity = null,
   sentenceKey = null,
   onWaitingChange,
+  speaker = null,
 }: {
   child: ChildId;
   purpose: NoktTalkPurpose;
@@ -109,7 +110,14 @@ export function NoktTalk({
   sentenceKey?: string | null;
   /** Nov 18 (t11): Nokt's reply is on its way (true) or shown / failed (false) — the strict writing step waits meanwhile. */
   onWaitingChange?: (waiting: boolean) => void;
+  /**
+   * Quest frame (Dec 3, BUILD-BRIEF A2): the conversation is with a character, not Nokt — its name and portrait on every line,
+   * its own language and voice; the engine behind it is never named on screen (also not in a failure line).
+   */
+  speaker?: { name: string; portrait: string | null; language: "de" | "es" | "en" } | null;
 }) {
+  const who = speaker?.name ?? "Nokt";
+  const failureLine = speaker ? `${speaker.name} ist gerade beschäftigt. Du kannst trotzdem weitermachen.` : NOKT_FRIENDLY_FAILURE_LINE;
   const sessionId = useMemo(() => persistedSession ?? newId("s"), [persistedSession]);
   const tPurpose: NoktTelemetryPurpose | undefined = purpose === "home" || purpose === "character" ? undefined : purpose;
   const mark = (state: NoktTelemetryState) => {
@@ -155,9 +163,10 @@ export function NoktTalk({
     speech.unlock();
     mark("speaking");
     try {
-      const played = await speech.speak({ childId: child, text, language: "de", speaker: "nokt" });
+      const language = speaker?.language ?? "de";
+      const played = await speech.speak({ childId: child, text, language, speaker: speaker ? "character" : "nokt" });
       // Only the ElevenLabs audio plays on success; the browser voice is the fallback, and never after the panel closed.
-      if (played === "fallback" && alive.current) await browserSpeech()(text, "de");
+      if (played === "fallback" && alive.current) await browserSpeech()(text, language);
     } finally {
       if (alive.current && activity?.current.state === "speaking") mark("idle");
     }
@@ -193,7 +202,7 @@ export function NoktTalk({
       setWaiting(false);
       mark("idle");
       report("reply-failed");
-      appLine(NOKT_FRIENDLY_FAILURE_LINE);
+      appLine(failureLine);
       finish("failed");
       return;
     }
@@ -216,11 +225,11 @@ export function NoktTalk({
     // Nov 18: in the strict writing talk a withheld line (guard refusal) is one app line and the talk goes on; only a real
     // failure (no reply) ends it — the app's own check then carries the sentence step.
     if (blocking && !(purpose === "writing" && out.kind === "app" && !out.ended)) {
-      appLine(out.kind === "app" ? out.line : NOKT_FRIENDLY_FAILURE_LINE);
+      appLine(out.kind === "app" ? out.line : failureLine);
       finish(out.kind === "app" && out.ended ? "closed" : "failed");
       return;
     }
-    appLine(out.line);
+    appLine(speaker && out.kind === "failed" ? failureLine : out.line);
     // Nothing he wrote is lost when there was no reply.
     if (out.kind === "failed" && body.text) setDraft((d) => (d ? d : body.text!));
   };
@@ -268,7 +277,7 @@ export function NoktTalk({
   const shown = layout === "focus" ? [lastNokt, childAfter].filter((x): x is Line => !!x) : lines;
   const line = (t: Line, big = false) => (
     <li key={t.key} className={`rounded-xl px-3 py-2 ${big ? "text-xl leading-snug" : "text-lg"}`} style={{ background: t.role === "nokt" ? "#edf4e6" : t.role === "app" ? "#fff8e1" : "#f3f4f1" }} data-role={t.role}>
-      <span className="text-sm font-bold">{t.role === "nokt" ? "Nokt" : t.role === "app" ? "Hinweis der App" : t.via === "sentence" ? "Dein Satz" : t.via === "choice" ? "Du hast gewählt" : "Du"}{t.role === "child" && t.via === "voice" ? " (gesprochen)" : ""}</span>
+      <span className="text-sm font-bold">{t.role === "nokt" ? who : t.role === "app" ? "Hinweis der App" : t.via === "sentence" ? "Dein Satz" : t.via === "choice" ? "Du hast gewählt" : "Du"}{t.role === "child" && t.via === "voice" ? " (gesprochen)" : ""}</span>
       <br />
       {t.text}
       {t.role === "nokt" ? (
@@ -282,7 +291,11 @@ export function NoktTalk({
   return (
     <section className="grid gap-3 rounded-3xl bg-white p-4 shadow-sm" style={{ color: "#203b3d", border: "2px solid #dce5df" }} aria-label={title} data-testid={testId} data-purpose={purpose} data-session={sessionId} data-waiting={waiting ? "true" : "false"} data-over={over ? "true" : "false"}>
       <div className="flex items-center gap-3">
-        <AssistantPortrait child={child === "isabel" ? "isabel" : "santiago"} className="h-12 w-12" label="" />
+        {speaker ? (
+          speaker.portrait ? <img src={speaker.portrait} alt="" className="h-12 w-12 rounded-full object-cover" /> : null
+        ) : (
+          <AssistantPortrait child={child === "isabel" ? "isabel" : "santiago"} className="h-12 w-12" label="" />
+        )}
         <h3 className="text-xl font-bold">{title}</h3>
       </div>
       {layout === "focus" && lines.length > shown.length ? (
@@ -296,7 +309,7 @@ export function NoktTalk({
       <ol className="grid gap-2" aria-live="polite" data-testid={layout === "focus" ? "nokt-talk-current" : "nokt-talk-transcript"}>
         {lines.length === 0 && PLACEHOLDER[purpose] && !waiting ? <li className="text-lg">{PLACEHOLDER[purpose]}</li> : null}
         {shown.map((t) => line(t, layout === "focus" && t.role !== "child"))}
-        {waiting ? <li className="text-lg italic" data-testid="nokt-talk-waiting">{lines.length === 0 && waitingLine ? waitingLine : "Nokt überlegt …"}</li> : null}
+        {waiting ? <li className="text-lg italic" data-testid="nokt-talk-waiting">{lines.length === 0 && waitingLine ? waitingLine : `${who} überlegt …`}</li> : null}
       </ol>
       {choices?.length && !closed && !over ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Ideen für das nächste Mal" data-testid="nokt-talk-choices">

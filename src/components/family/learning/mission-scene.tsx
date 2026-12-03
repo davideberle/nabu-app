@@ -779,7 +779,8 @@ export function RequestTask({ active, busy, act, telemetry }: { active: MissionA
           </button>
         </div>
       </form>
-      {p.repairLine ? <Feedback tone="retry" text={p.repairLine} /> : p.feedback ? <Feedback tone="retry" text={p.feedback} /> : null}
+      {/* Quest frame: while Rosa's Spanish recast answers his German words, her older repair line would contradict it. */}
+      {active.recast ? null : p.repairLine ? <Feedback tone="retry" text={p.repairLine} /> : p.feedback ? <Feedback tone="retry" text={p.feedback} /> : null}
       {p.practiceFeedback ? <Feedback tone="practice-wrong" text={p.practiceFeedback} /> : null}
       {p.askMeaning ? (
         <div className="grid gap-2 rounded-2xl px-4 py-3" style={{ background: WARN_BG }} data-testid="ask-meaning">

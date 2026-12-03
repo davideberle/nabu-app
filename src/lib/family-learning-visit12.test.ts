@@ -11,10 +11,11 @@ import { buildParentReview, visitLabel } from "./family-learning-summary.ts";
 import { checkQuestionNumbers, listeningNumbersProblems } from "./family-learning-question-numbers.ts";
 import { checkWritingTask, writingTaskState } from "./family-learning-writing-task.ts";
 import { applyReason, bookQuest, checkQuest, ENGINE_NAMES, looksSpanish, placeWish, questLines, questView, reasonGiven, reasonLabel, recastLine, shuffled, shuffleSeed, type QuestDef, type ReasonSpec, type RecastSpec } from "./family-learning-quest.ts";
-import { checkTalkReply, debriefChoice, NOKT_TALK_MAX_CHILD_TURNS, NOKT_TALK_PURPOSES, talkContext, talkPage, talkSystemPrompt } from "./family-learning-nokt-talk.ts";
+import { checkTalkReply, debriefChoice, talkStateOf, NOKT_TALK_MAX_CHILD_TURNS, NOKT_TALK_PURPOSES, talkContext, talkPage, talkSystemPrompt } from "./family-learning-nokt-talk.ts";
 import { storyCatalog, catalogKey } from "./family-learning-narration.ts";
 import { resolveObjective } from "./family-learning-skill-map.ts";
 import { WORLDS } from "./family-home-map.ts";
+import { sha256Hex } from "./family-learning-hash.ts";
 import { flip, makeEnv, s10, s11, startedSantiago, walkVisit12 } from "./family-learning-visit12-walk.ts";
 
 const CONTENT_DIR = new URL("../data/family-learning/content/", import.meta.url);
@@ -207,6 +208,35 @@ describe("A2 character conversations: one engine, never named; Rosa in Spanish; 
     equal(checkTalkReply(say("Genau, die Kiefer! Und was frisst er damit?"), { ...base, purpose: "character", transcript: [{ role: "child", text: "Wegen der Kiefer." }], character: planner }).ok, true, "his own word may be repeated");
     for (const n of ["Nokt", "die KI", "ein Computer", "ChatGPT"]) ok(ENGINE_NAMES.test(n), n);
   });
+  it("a live turn with Rosa: his line is kept, a Spanish reply is shown, a German one is withheld; the step does not change", () => {
+    const env = makeEnv();
+    let s = walkVisit12("right", env, { until: "Q10-ROSA" }).state;
+    s = applyLearningOp(s, { op: "mission", action: { a: "arrive", place: "shop" } }, env).state;
+    s = applyLearningOp(s, { op: "mission", action: { a: "open", step: "Q10-ROSA" } }, env).state;
+    const before = JSON.stringify(s.missions![flip.id].steps["Q10-ROSA"]);
+    const talkEnv = { ...env, tutorAvailable: true };
+    const turn = (turnId: string, text: string, reply: string) => {
+      s = applyLearningOp(s, { op: "nokt-talk", action: { a: "dispatch", purpose: "character", sessionId: "sess-rosa-0001", turnId, text, via: "typed" } } as never, talkEnv).state;
+      const session = talkStateOf(s).sessions.find((x) => x.dispatches.some((d) => d.turnId === turnId))!;
+      equal(session.purpose, "character");
+      equal(session.page, "visit:v13:character:Q10-ROSA");
+      const d = session.dispatches.find((x) => x.turnId === turnId)!;
+      const receipt = { sub: "santiago", sid: "learn", key: turnId, req: d.reqHash, res: sha256Hex(reply), iat: 1_800_000_000, mdl: "fake-fixture", run: "fake-run" };
+      const out = applyLearningOp(s, { op: "nokt-talk", action: { a: "reply", turnId, reply } } as never, { ...talkEnv, tutorReceipt: receipt } as never);
+      s = out.state;
+      return out.result as { shown?: boolean; reason?: string; line?: string };
+    };
+    const say = (t: string) => JSON.stringify({ v: 1, say: t, intent: "ask", outcome: null });
+    const a = turn("turn-rosa-0001", "Hast du Krebse?", say("¡Sí! Tengo cangrejo. ¿Cuántas bolsas necesitan?"));
+    equal(a.shown, true, JSON.stringify(a));
+    const b = turn("turn-rosa-0002", "Sechs", say("Ja, sechs Beutel sind gut?"));
+    equal(b.shown, false, JSON.stringify(b));
+    equal(b.reason, "wrong-language");
+    ok(!/nokt/i.test(String(b.line ?? "")), String(b.line));
+    const c = turn("turn-rosa-0003", "Wie heisst du?", say("Soy Nokt, tu asistente."));
+    equal(c.reason, "names-engine");
+    equal(JSON.stringify(s.missions![flip.id].steps["Q10-ROSA"]), before, "the live talk never scores or completes the step");
+  });
   it("Rosa recasts German or mixed words in Spanish (reviewed glossary), never switching language", () => {
     const r = recastLine("Sechs Beutel Krebse bitte", recast())!;
     ok(r.line.startsWith("¿Seis bolsas de cangrejo?"), r.line);
@@ -218,6 +248,29 @@ describe("A2 character conversations: one engine, never named; Rosa in Spanish; 
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------
+describe("A1 the quest card opens the quest only (browser run, Dec 3)", () => {
+  it("never shown once an objective is ticked (it would hide the objective toast)", () => {
+    ok(/quest\.briefed && !cardSeen && !quest\.complete && quest\.ticked\.length === 0/.test(src("components/family/learning/map-mission.tsx")));
+  });
+});
+
+describe("A2 the sidebar belongs to the character (screen source)", () => {
+  it("quests show «Mit <Name> reden» with the character's name, portrait, language and voice; no Nokt label, failure line or dock", () => {
+    const map = src("components/family/learning/map-mission.tsx");
+    ok(/purpose="character"/.test(map) && /speaker=\{\{ name: speakerChar\.name/.test(map) && /data-testid="character-open"/.test(map));
+    ok(/const enabled = nokt\.mode !== "unavailable" && !quest;/.test(map), "no Nokt dock in a quest");
+    ok(/sceneWaiting=\{charSpeaking \|\| charWaiting\}/.test(map), "«Weiter» waits while the character answers");
+    const talk = src("components/family/learning/nokt-talk.tsx");
+    ok(/const who = speaker\?\.name \?\? "Nokt"/.test(talk) && /ist gerade beschäftigt/.test(talk) && /speaker: speaker \? "character" : "nokt"/.test(talk));
+  });
+});
+
+describe("A2 Rosa answers once (browser run, Dec 3)", () => {
+  it("while her recast shows, the older «Perdón, no entiendo» repair line is not shown beside it", () => {
+    ok(/active\.recast \? null : p\.repairLine/.test(src("components/family/learning/mission-scene.tsx")));
+  });
+});
+
 describe("A3 «Weiter» waits while narration plays and while a character is answering (screen source)", () => {
   const world = src("components/family/learning/mission-world.tsx");
   const frame = src("components/family/learning/quest-frame.tsx");
@@ -388,6 +441,15 @@ describe("A10 the debrief conversation replaces the end questionnaire; answers s
     ok(/am kniffligsten: «Die Gramm und Kilo»; als Nächstes: «Eine Bank mit einem Tresor» \(eingeordnet: Die Inselbank\)/.test(lines), lines);
     ok(/Warum\? Q4-FOOD: ohne Begründung/.test(lines), lines);
     ok(/Mustertext gezeigt, mit Hilfe geschrieben/.test(lines), lines);
+  });
+  it("the finish request carries an idempotency key the server accepts (browser run, Dec 3: the timestamp's colons were refused)", () => {
+    const client = src("app/family/(shell)/learn/mission/client.tsx");
+    const m = /const key = `quest-debrief-[^`]+`\.replace\(\/\[\^A-Za-z0-9\._-\]\/g, "-"\)/.exec(client);
+    ok(m, "sanitized key");
+    const route = src("app/api/family/learning/mission/route.ts");
+    const pattern = new RegExp(/const IDEMPOTENCY_PATTERN = \/(.+)\/;/.exec(route)![1]);
+    const key = `quest-debrief-v13-2026-12-04T15:00:10.000Z`.replace(/[^A-Za-z0-9._-]/g, "-");
+    ok(pattern.test(key), key);
   });
   it("placements: next quest, a later chapter, unsure, other", () => {
     equal(placeWish("Flip soll wieder tauchen", quest).kind, "quest");

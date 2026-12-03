@@ -917,7 +917,8 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
                     transcribe={view.nokt?.mic ? (audio, fileName, signal) => learning.transcribeNokt(child, audio, fileName, { signal }) : null}
                     onFinish={async (answers) => {
                       const identity = visitIdentity();
-                      const key = `quest-debrief-${view.visit?.id ?? ""}-${view.visit?.startedAt ?? ""}`;
+                      // The server accepts [A-Za-z0-9._-] only (the timestamp's colons are not allowed).
+                      const key = `quest-debrief-${view.visit?.id ?? ""}-${view.visit?.startedAt ?? ""}`.replace(/[^A-Za-z0-9._-]/g, "-");
                       const outcome = await mutate({ op: "reflect", optionId: null, debrief: answers } as LearningOp, { idempotencyKey: key });
                       const ok = !!outcome && outcome.ok && (outcome.status === "applied" || outcome.status === "replayed");
                       if (ok) {
