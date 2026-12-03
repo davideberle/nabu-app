@@ -347,3 +347,46 @@ export function placeWish(text: string, q: QuestDef): WishPlacement {
 }
 
 export type DebriefRecord = { tricky: string | null; next: string | null; placement: WishPlacement | null; at: string; via: { tricky: "typed" | "voice" | null; next: "typed" | "voice" | null } };
+
+// ---------------------------------------------------------------------------
+// Every reviewed line the quest frame speaks (for the story-voice catalogue and LINES.md). Lines with a placeholder that only
+// his own words can fill («{fragment}») are left out: they are shown, never spoken.
+// ---------------------------------------------------------------------------
+
+type StepLines = { id: string; kind: string; character: string | null; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: { language: string; recast?: RecastSpec } };
+export type QuestLine = { text: string; speaker: string; language: "de" | "en" | "es"; where: string };
+
+function subsets<T>(items: T[]): T[][] {
+  const out: T[][] = [];
+  for (let mask = 1; mask < 1 << items.length; mask += 1) out.push(items.filter((_, i) => mask & (1 << i)));
+  return out;
+}
+
+export function questLines(m: { quest?: QuestDef; steps: StepLines[] }): QuestLine[] {
+  const q = m.quest;
+  if (!q) return [];
+  const out: QuestLine[] = [];
+  const push = (text: string, speaker: string, language: "de" | "en" | "es", where: string) => {
+    if (text && !text.includes("{fragment}") && !out.some((l) => l.text === text && l.speaker === speaker)) out.push({ text, speaker, language, where });
+  };
+  for (const o of q.objectives) push(o.line.text, o.line.speaker ?? q.giver, o.line.language, `objective ${o.id}`);
+  for (const s of m.steps) {
+    const spec = s.kind === "talk" ? s.talk : s.decide?.why;
+    if (spec) for (const t of [spec.prompt, ...spec.nudges, spec.accepted, spec.without]) push(t, spec.character, "de", `${s.id} «Warum?»`);
+    const task = s.write?.task;
+    if (task && s.character) {
+      for (let have = 1; have < task.sentences; have += 1) push(task.askMoreSentences.replace("{n}", String(task.sentences)).replace("{have}", String(have)), s.character, "de", `${s.id} task`);
+      for (const p of task.parts) push(p.ask, s.character, "de", `${s.id} task`);
+    }
+    const rc = s.produce?.recast;
+    if (rc && s.character) {
+      for (const set of subsets(rc.words)) {
+        const es = set.map((w) => w.es).join(" ").replace(/^de /, "");
+        push(rc.line.replace("{es}", es.charAt(0).toUpperCase() + es.slice(1)), s.character, (s.produce!.language as "es") ?? "es", `${s.id} recast`);
+      }
+    }
+  }
+  const d = q.debrief;
+  for (const t of [d.summary, d.tricky, d.trickyReply, d.next, ...Object.values(d.place), d.cliffhanger.text]) push(t, q.host, "de", "debrief");
+  return out;
+}

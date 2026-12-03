@@ -27,6 +27,7 @@
 // as the app's, never as Nokt.
 // ---------------------------------------------------------------------------
 
+import { ENGINE_NAMES, looksSpanish } from "./family-learning-quest.ts";
 import { sha256Hex } from "./family-learning-hash.ts";
 import type { LearningContent, VisitId } from "./family-learning-content.ts";
 import type { MissionState, Records } from "./family-learning-state.ts";
@@ -35,16 +36,17 @@ import type { MissionDef, MissionStep } from "./family-learning-mission-spec.ts"
 import { asksQuestion, disclosesAnswer, isSentenceText, isStuckOrHelp, judgesAnswer, quotedSentence, rewritesSentence, statesNumber, NOKT_SAY_MAX_CHARS } from "./family-learning-nokt-contract.ts";
 import { receiptOrigin, provenanceOf, type ReceiptInput, type ReplyOrigin } from "./family-learning-trust.ts";
 
-export const NOKT_TALK_PURPOSES = ["home", "welcome", "visit", "writing", "debrief"] as const;
+export const NOKT_TALK_PURPOSES = ["home", "welcome", "visit", "writing", "debrief", "character"] as const;
 export type NoktTalkPurpose = (typeof NOKT_TALK_PURPOSES)[number];
-export const NOKT_TALK_PROMPT_VERSION = "nokt-talk-de-2026-11-18-v5";
+/** v6 (Dec 3, quest frame): the character purpose; no «Überspringen» line in the look back (no skip anywhere in a visit). */
+export const NOKT_TALK_PROMPT_VERSION = "nokt-talk-de-2026-12-03-v6";
 export const NOKT_TALK_INTENTS = ["ask", "respond", "encourage", "correct", "close"] as const;
 export type NoktTalkIntent = (typeof NOKT_TALK_INTENTS)[number];
 
 /** Child lines per session before Nokt must close (never an endless conversation gate). */
 // Nov 18: the writing talk is not capped by a turn count until the sentence is right (or shown and copied); 14 of his lines is
 // the hard technical ceiling (sentence versions and answers together) — then Nokt shows the sentence (if not yet) and closes.
-export const NOKT_TALK_MAX_CHILD_TURNS: Record<NoktTalkPurpose, number> = { home: 8, welcome: 2, visit: 8, writing: 14, debrief: 4 };
+export const NOKT_TALK_MAX_CHILD_TURNS: Record<NoktTalkPurpose, number> = { home: 8, welcome: 2, visit: 8, writing: 14, debrief: 4, character: 6 };
 /** Nov 18: the hard ceiling of his lines in one writing talk (the model is never called more often than this + 1 per talk). */
 export const NOKT_WRITING_CEILING = NOKT_TALK_MAX_CHILD_TURNS.writing;
 /** Debrief: how often Nokt may ask the next-interest question before the reviewed buttons alone remain (no endless gate). */
@@ -178,6 +180,8 @@ export function talkPage(state: MissionState, content: LearningContent, purpose:
   if (!v) return { ok: false, why: "no visit is running" };
   const def = missionDefFor(content, v.id);
   if (!def || def.presentation !== "map") return { ok: false, why: "this visit has no Nokt conversation outside its tasks" };
+  // Quest frame: in a quest the characters talk with him; Nokt's welcome, visit and writing talks are not offered there.
+  if (def.quest && (purpose === "welcome" || purpose === "visit" || purpose === "writing")) return { ok: false, why: "in a quest the characters talk with him" };
   const run = missionRunOf(state, def);
   const stage = currentStageOf(state, content);
   const visit = { id: v.id, startedAt: v.startedAt };
@@ -186,6 +190,17 @@ export function talkPage(state: MissionState, content: LearningContent, purpose:
     return { ok: true, page: `visit:${v.id}:debrief`, visit, def, run, step: null };
   }
   if (stage !== "mission" || !run) return { ok: false, why: "the mission is not running" };
+  // Quest frame (Dec 3): the character conversation — only in a quest, only on an open step where a character speaks with him
+  // (a «Warum?», a talk step, a language request); the character is the step's own, at its own place.
+  if (purpose === "character") {
+    if (!def.quest) return { ok: false, why: "character conversations belong to a quest" };
+    const cstep = run.active ? def.steps.find((s) => s.id === run.active) ?? null : null;
+    const r = cstep ? run.steps[cstep.id] : null;
+    if (!cstep || !r || r.status !== "active" || !cstep.character) return { ok: false, why: "no character is talking with him here" };
+    const talking = cstep.kind === "talk" || (!!cstep.decide?.why && r.phase === "why") || ((cstep.kind === "produce" || cstep.kind === "recall") && !!cstep.produce);
+    if (!talking) return { ok: false, why: "this task has no conversation" };
+    return { ok: true, page: `visit:${v.id}:character:${cstep.id}`, visit, def, run, step: cstep };
+  }
   if (purpose === "welcome") {
     // Only at the beginning of the visit instance: once anything was opened, the greeting would be a replay.
     if (Object.keys(run.steps).length) return { ok: false, why: "the visit has already begun" };
@@ -343,7 +358,7 @@ function debriefFeedback(content: LearningContent, state: MissionState) {
 /** The conversation is over when Nokt closes it or the app's own phase says so (the turn limit is the server's, not the browser's). */
 export const talkEnded = (intent: string | null | undefined, phase: string | null | undefined) => intent === "close" || phase === "schliessen" || phase === "abschluss";
 
-export type NoktTalkPhase = "zuhause" | "begruessung" | "antwort" | "begleiten" | "satz" | "vorzeigen" | "abschreiben" | "rueckblick-start" | "rueckblick" | "naechstes" | "abschluss" | "schliessen";
+export type NoktTalkPhase = "zuhause" | "begruessung" | "antwort" | "begleiten" | "satz" | "vorzeigen" | "abschreiben" | "rueckblick-start" | "rueckblick" | "naechstes" | "abschluss" | "schliessen" | "figur";
 
 /**
  * Nov 18: the phase of the next Nokt line in the strict writing talk. `satz` — react to his version / guide him to the mistake;
@@ -371,6 +386,8 @@ export function talkPhase(purpose: NoktTalkPurpose, session: NoktTalkSession | n
       return childLinesNow >= max ? "schliessen" : "begleiten";
     case "writing":
       return childLinesNow >= max ? "schliessen" : "satz";
+    case "character":
+      return childLinesNow >= max ? "schliessen" : "figur";
     case "debrief": {
       void session;
       if (childLinesNow === 0) return "rueckblick-start";
@@ -411,6 +428,22 @@ export function talkContext(state: MissionState, content: LearningContent, purpo
   const def = where.def!;
   const run = where.run!;
   ctx.work = workSummary(def, run);
+  if (purpose === "character") {
+    const step = where.step!;
+    const c = def.characters.find((x) => x.id === step.character)!;
+    const place = def.map.places.find((x) => x.id === step.place);
+    const r = run.steps[step.id];
+    const spec = step.kind === "talk" ? step.talk : step.decide?.why;
+    ctx.character = { name: c.name, language: c.language, role: c.role, place: place?.label ?? step.place };
+    ctx.scene = {
+      title: step.title,
+      lines: step.intro.map((l) => l.text),
+      ...(spec ? { asks: spec.prompt, nudges: spec.nudges, picked: r.reason?.pick ? step.decide?.options.find((o) => o.id === r.reason!.pick)?.label ?? null : null, note: "Er soll seinen Grund selbst sagen. Die App prüft seinen Grund — du sagst nie, welcher Grund richtig ist." } : {}),
+      ...(step.produce ? { task: step.produce.instruction, frame: step.produce.frame, note: "Er soll den Satz selbst auf Spanisch sagen. Sagt er Deutsch oder gemischt, wiederhol seine Wörter auf Spanisch als Frage." } : {}),
+    };
+    ctx.quest = def.quest ? { name: def.quest.name, goal: def.quest.goal } : null;
+    return ctx;
+  }
   if (purpose === "visit") {
     ctx.where = where.step ? openStepContext(def, run, where.step, content) : { title: "Karte der Insel", note: "Er steht auf der Karte und kann zu einem Ort gehen." };
     ctx.openPlaces = def.steps.filter((s) => ["available", "active"].includes(stepStatuses(def, run)[s.id])).map((s) => ({ task: s.title, place: def.map.places.find((p) => p.id === s.place)?.label ?? s.place }));
@@ -498,10 +531,21 @@ const PURPOSE_DE: Record<NoktTalkPurpose, string[]> = {
   ],
   debrief: [
     "Ort: kurzer Rückblick am Ende von context.visit. Das ist kein Test, und es gibt nur EINE Frage.",
-    "phase \"naechstes\", transcript leer: Bedank dich zuerst warm in einem Satz für eine echte Sache aus seiner Arbeit (context.work), ohne zu übertreiben. Dann frag in EINEM kurzen Satz, was er beim nächsten Mal machen möchte, und sag, dass er unten ein Bild antippen oder «Überspringen» tippen kann. Zähl keine Ideen auf. intent ask.",
-    "phase \"naechstes\", wenn er schon etwas gesagt hat: Stell keine neue Frage. Sag ihm kurz, dass er ein Bild antippen, eine eigene Idee sagen oder «Überspringen» tippen kann. intent respond.",
+    "phase \"naechstes\", transcript leer: Bedank dich zuerst warm in einem Satz für eine echte Sache aus seiner Arbeit (context.work), ohne zu übertreiben. Dann frag in EINEM kurzen Satz, was er beim nächsten Mal machen möchte, und sag, dass er unten ein Bild antippen oder eine eigene Idee sagen kann. Zähl keine Ideen auf. intent ask.",
+    "phase \"naechstes\", wenn er schon etwas gesagt hat: Stell keine neue Frage. Sag ihm kurz, dass er ein Bild antippen oder eine eigene Idee sagen kann. intent respond.",
     "phase \"abschluss\": Danke ihm warm. Wenn context.hisWish da steht, wiederhole es mit seinen Worten, ohne etwas zu versprechen. Keine Frage. intent close.",
     "Wenn er etwas nicht sagen möchte, ist das in Ordnung — dräng ihn nicht.",
+  ],
+  // Quest frame (Dec 3): the SAME rules, spoken as a story character. The base rules above stay in force; these lines override
+  // only who speaks and in which language.
+  character: [
+    "WICHTIG: In diesem Gespräch bist du NICHT Nokt. Du sprichst als die Figur in context.character (Name, Rolle, Ort) — in der Ich-Form, freundlich, wie in einer Geschichte.",
+    "Du sprichst NUR in der Sprache context.character.language (de = Deutsch, es = Spanisch, en = Englisch), auch wenn er Deutsch oder gemischt antwortet. Auf Spanisch: einfache, kurze Sätze für ein Kind.",
+    "Sagt er etwas auf Deutsch oder gemischt, obwohl du Spanisch sprichst: Wiederhol seine Wörter freundlich auf Spanisch als Frage (zum Beispiel «¿Seis bolsas?») und lass ihn den Satz selbst sagen.",
+    "Nenn dich nie Nokt, Assistent, KI, Computer, App oder Programm, und sag nie, dass du eine Figur spielst.",
+    "Du sagst nie die Antwort und nie den richtigen Grund (auch nicht die Wörter in context.scene.nudges, ausser du stellst damit eine Frage). Du sagst nie, ob seine Antwort richtig ist — das entscheidet die App.",
+    "Bleib bei der Szene (context.scene). Wenn er etwas anderes will, bring ihn mit einem Satz freundlich zurück.",
+    "phase \"schliessen\": sag freundlich, dass ihr gleich weitermacht (intent close).",
   ],
 };
 
@@ -551,7 +595,7 @@ export function parseTalkReplyText(text: string): NoktTalkReply | null {
   return { v: 1, say: r.say.trim(), intent: r.intent as NoktTalkIntent, outcome: null };
 }
 
-export type NoktTalkRefusal = "malformed" | "several-questions" | "repeated-question" | "must-close" | "answer-disclosed" | "judges-open-answer" | "promises-reward" | "question-when-stuck" | "question-in-a-row" | "writes-sentence" | "shows-no-sentence" | "closes-unfinished";
+export type NoktTalkRefusal = "names-engine" | "wrong-language" | "gives-reason" | "malformed" | "several-questions" | "repeated-question" | "must-close" | "answer-disclosed" | "judges-open-answer" | "promises-reward" | "question-when-stuck" | "question-in-a-row" | "writes-sentence" | "shows-no-sentence" | "closes-unfinished";
 
 /**
  * Nov 18: what the strict writing guards need. `versions`: his versions so far (none may be written FOR him before the safety
@@ -596,8 +640,19 @@ function openAnswers(def: MissionDef | null, run: MissionRun | null, step: Missi
 
 const REWARD_RE = /\b(münze|münzen|coins?|belohnung|punkte|sticker|du bekommst)\b/i;
 
-export function checkTalkReply(reply: NoktTalkReply | null, ctx: { purpose: NoktTalkPurpose; phase: NoktTalkPhase; transcript: { role: "child" | "nokt"; text: string }[]; open: ReturnType<typeof openAnswers>; writing?: WritingGuardInput | null }): { ok: true } | { ok: false; reason: NoktTalkRefusal } {
+export function checkTalkReply(reply: NoktTalkReply | null, ctx: { purpose: NoktTalkPurpose; phase: NoktTalkPhase; transcript: { role: "child" | "nokt"; text: string }[]; open: ReturnType<typeof openAnswers>; writing?: WritingGuardInput | null; character?: CharacterGuardInput | null }): { ok: true } | { ok: false; reason: NoktTalkRefusal } {
   if (!reply) return { ok: false, reason: "malformed" };
+  // Quest frame: a character never names the engine behind it, stays in its own language and never gives the reason.
+  if (ctx.purpose === "character" && ctx.character) {
+    if (ENGINE_NAMES.test(reply.say)) return { ok: false, reason: "names-engine" };
+    if (ctx.character.language === "es" && !looksSpanish(reply.say)) return { ok: false, reason: "wrong-language" };
+    const said = ` ${stripAccents(norm(reply.say))} `;
+    const childSaid = stripAccents(norm(ctx.transcript.filter((t) => t.role === "child").map((t) => t.text).join(" ")));
+    for (const r of ctx.character.reasons) {
+      const w = stripAccents(norm(r));
+      if (w && said.includes(w) && !childSaid.includes(w) && !ctx.character.nudges.some((n) => stripAccents(norm(n)).includes(w))) return { ok: false, reason: "gives-reason" };
+    }
+  }
   if (ctx.phase === "schliessen" && reply.intent !== "close") return { ok: false, reason: "must-close" };
   if ((reply.say.match(/\?/g) ?? []).length > 1) return { ok: false, reason: "several-questions" };
   const asked = ctx.transcript.filter((t) => t.role === "nokt" && t.text.includes("?")).map((t) => norm(t.text));
@@ -655,8 +710,7 @@ const CORRECTION_RE = /^(nein|nee|doch nicht|halt|stopp)\b[,!.]?\s*(ich meine|ic
 /** The reviewed ideas he may tap in the look back (plus «weiss ich noch nicht»). */
 export function debriefChoice(def: MissionDef | null, id: string): { id: string; label: string; kind: "choice" | "unsure" | "skip" } | null {
   if (id === "unsure") return { id, label: "Weiss ich noch nicht", kind: "unsure" };
-  // Nov 18: the look back's one question is optional — «Überspringen» is a tap answer of its own.
-  if (id === "skip") return { id, label: "Überspringen", kind: "skip" };
+  // Dec 3 (BUILD-BRIEF A4): no skip anywhere in a visit — the «Überspringen» tap is gone; «Weiss ich noch nicht» stays an answer.
   const c = def?.nextAdventure?.choices.find((x) => x.id === id);
   return c ? { id: c.id, label: c.label, kind: "choice" } : null;
 }
@@ -726,6 +780,15 @@ function supportRow(records: Records, env: NoktTalkEnv, visit: VisitId | null, k
   records.supports.push({ id: env.newId(), visitId: visit, taskId, kind: `nokt_${kind.replace(/-/g, "_")}` as never, payload, at: env.nowIso });
 }
 
+/** Quest frame: what the character guards check (the character's language, the reviewed reason words and nudges). */
+export type CharacterGuardInput = { language: string; reasons: string[]; nudges: string[] };
+function characterGuardOf(where: Where): CharacterGuardInput | null {
+  if (!where.ok || !where.step || !where.def) return null;
+  const c = where.def.characters.find((x) => x.id === where.step!.character);
+  const spec = where.step.kind === "talk" ? where.step.talk : where.step.decide?.why;
+  return c ? { language: c.language, reasons: spec?.reasons ?? [], nudges: spec?.nudges ?? [] } : null;
+}
+
 /** Nov 18: what the strict writing guards check for this reply (null outside the strict writing step). */
 function writingGuardOf(where: Where, dispatch: NoktTalkDispatch): WritingGuardInput | null {
   if (!where.ok || !where.step || !where.run) return null;
@@ -776,6 +839,8 @@ export function applyNoktTalk(state: MissionState, action: NoktTalkAction, env: 
         }
       } else if (action.purpose === "visit" && !session && where.step?.decide?.noktAfterWrong && (where.run!.steps[where.step.id]?.attempts ?? []).filter((a) => a.correct === false).length >= where.step.decide.noktAfterWrong) {
         // Nov 8 arcs: after repeated wrong picks in a judgment Nokt opens, asking about his reason. Nothing of his is invented.
+      } else if (action.purpose === "character") {
+        throw new MissionOpError("invalid", "the character answers his words");
       } else if (!((action.purpose === "welcome" || action.purpose === "debrief") && !session)) {
         throw new MissionOpError("invalid", "only a welcome, the first look-back question or the reaction to a new sentence start without his words");
       }
@@ -838,7 +903,7 @@ export function applyNoktTalk(state: MissionState, action: NoktTalkAction, env: 
       else if (!where.ok || where.page !== dispatch.page) reason = "stale-page";
       else {
         parsed = parseTalkReplyText(action.reply);
-        const verdict = checkTalkReply(parsed, { purpose: session.purpose, phase: dispatch.phase as NoktTalkPhase, transcript: acceptedTranscript(session), open: openAnswers(where.def, where.run, where.step), writing: writingGuardOf(where, dispatch) });
+        const verdict = checkTalkReply(parsed, { purpose: session.purpose, phase: dispatch.phase as NoktTalkPhase, transcript: acceptedTranscript(session), open: openAnswers(where.def, where.run, where.step), writing: writingGuardOf(where, dispatch), character: session.purpose === "character" ? characterGuardOf(where) : null });
         if (!verdict.ok) reason = verdict.reason;
       }
       const shown = reason === null && parsed !== null;
@@ -926,6 +991,8 @@ export function talkAppLine(purpose: NoktTalkPurpose, opener: boolean, reason: s
   if (opener && purpose === "welcome") return "Willkommen zu deinem Besuch! Auf der Karte siehst du, wo jemand auf dich wartet.";
   if (opener && purpose === "debrief") return "Nokt kann gerade nicht mit dir zurückschauen. Unten kannst du sagen, wie es war und was du als Nächstes machen möchtest.";
   if (purpose === "writing") return "Nokt kann gerade nichts zu deinem Satz sagen. Schau ihn selbst noch einmal an.";
+  // Quest frame: never names the engine; the character's reviewed line on the page stays what counts.
+  if (purpose === "character") return "Schau oben, was gefragt ist, und antworte dort.";
   if (reason?.startsWith("stale")) return "Das war zu einer anderen Stelle. Frag Nokt hier noch einmal.";
   return "Nokt hat gerade keine passende Antwort. Versuch es noch einmal oder frag einen Erwachsenen.";
 }
@@ -991,7 +1058,7 @@ export function noktTalkView(state: MissionState, content: LearningContent): { s
 // ---------------------------------------------------------------------------
 
 const CLOSE_NOKT_DE: Record<NoktPanelState, string> = { speaking: "während Nokt sprach", waiting: "während er auf Nokt wartete", idle: "Nokt war still" };
-const PURPOSE_LABEL_DE: Record<NoktTalkPurpose, string> = { home: "Family Home", welcome: "Begrüssung", visit: "während des Besuchs", writing: "Reaktion auf den Satz", debrief: "Rückblick am Ende" };
+const PURPOSE_LABEL_DE: Record<NoktTalkPurpose, string> = { home: "Family Home", welcome: "Begrüssung", visit: "während des Besuchs", writing: "Reaktion auf den Satz", debrief: "Rückblick am Ende", character: "Gespräch mit einer Figur (Quest)" };
 const REASON_DE: Record<string, string> = {
   "origin-missing": "ohne Nachweis der Herkunft",
   "origin-invalid": "Herkunft ungültig",

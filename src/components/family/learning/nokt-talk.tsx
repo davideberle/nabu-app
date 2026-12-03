@@ -43,6 +43,7 @@ const PLACEHOLDER: Record<NoktTalkPurpose, string> = {
   visit: "Frag Nokt, wenn du nicht weisst, was hier gemeint ist.",
   writing: "",
   debrief: "",
+  character: "",
 };
 
 export function NoktTalk({
@@ -110,7 +111,7 @@ export function NoktTalk({
   onWaitingChange?: (waiting: boolean) => void;
 }) {
   const sessionId = useMemo(() => persistedSession ?? newId("s"), [persistedSession]);
-  const tPurpose: NoktTelemetryPurpose | undefined = purpose === "home" ? undefined : purpose;
+  const tPurpose: NoktTelemetryPurpose | undefined = purpose === "home" || purpose === "character" ? undefined : purpose;
   const mark = (state: NoktTelemetryState) => {
     if (activity) activity.current = { ...activity.current, state, sessionId };
   };

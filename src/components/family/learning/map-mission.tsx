@@ -34,6 +34,7 @@ import { NoktButton, NoktPanel, type NoktActivity, type NoktTranscribe, type Nok
 import type { NoktPanelTelemetry, NoktTelemetryPurpose, NoktTelemetryState } from "@/lib/family-learning-telemetry-schema";
 import { NoktTalk, type NoktTalkTurnFn } from "./nokt-talk";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
+import { CharacterTalk, ObjectiveToast, QuestCard, QuestComplete, QuestLog, QuestWrite, RecastBubble } from "./quest-frame";
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-lg font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
 const primary = { background: "#215c60", color: "white" } as const;
@@ -70,8 +71,11 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
   const talk = view.nokt?.talk;
   const visitId = view.visit?.id ?? "";
   const page = active ? `visit:${visitId}:step:${active.id}` : `visit:${visitId}:map`;
-  const enabled = nokt.mode !== "unavailable";
-  const skip = !!talk?.skip;
+  // Quest frame (Dec 3, BUILD-BRIEF A2): in a quest the characters talk with him — no Nokt dock, button or welcome there.
+  const quest = mission.quest ?? null;
+  const enabled = nokt.mode !== "unavailable" && !quest;
+  const skip = !!talk?.skip || !!quest;
+  const [charSpeaking, setCharSpeaking] = useState(false);
   const welcomeDue = enabled && !skip && talk?.welcome === "due" && nokt.intentionalEntry;
   const [open, setOpen] = useState<"none" | "welcome" | "page">(welcomeDue ? "welcome" : "none");
   // Nov 18: what the open conversation is doing (speaking / waiting / idle) and its session, for the close telemetry.
@@ -243,8 +247,9 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
         speech={speech}
         onWalk={onWalk}
         act={act}
-        renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering })}
+        renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering, onCharacterSpeaking: setCharSpeaking })}
         sceneLocked={writingLive || (!!strict && active?.status === "active")}
+        sceneWaiting={charSpeaking}
       />
       {welcomeGate ? (
         <div className="absolute inset-0 z-30 grid place-items-center rounded-3xl bg-white/60 p-6 backdrop-blur-[2px]" data-testid="welcome-gate" aria-hidden>
@@ -255,14 +260,47 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
       ) : null}
       </div>
       {dock}
+      {quest && !active ? <aside className="grid content-start gap-3 md:sticky md:top-4" data-testid="quest-aside"><QuestLog quest={quest} characters={mission.characters} /></aside> : null}
+      {quest ? <QuestOverlays quest={quest} mission={mission} visitKey={`${visitId}:${view.visit?.startedAt ?? ""}`} busy={busy} act={act} /> : null}
       {dock || skip ? null : <NoktButton child={child} onOpen={openDock} />}
     </div>
   );
 }
 
+/**
+ * The quest overlays on the map (never over a task scene): the quest card once after the briefing, a toast for each newly ticked
+ * objective (one at a time), and «Quest abgeschlossen!» before the debrief.
+ */
+function QuestOverlays({ quest, mission, visitKey, busy, act }: { quest: NonNullable<MissionView["quest"]>; mission: MissionView; visitKey: string; busy: boolean; act: Act }) {
+  const onMap = !mission.active;
+  const cardKey = `quest-card:${visitKey}:${quest.id}`;
+  const [cardSeen, setCardSeen] = useState<boolean>(() => typeof window !== "undefined" && window.sessionStorage.getItem(cardKey) === "1");
+  // Ticks seen when this page loaded are not announced again (a reload never replays a toast).
+  const seenTicks = useRef<string[] | null>(null);
+  if (seenTicks.current === null) seenTicks.current = [...quest.ticked];
+  const [toast, setToast] = useState<string | null>(null);
+  const fresh = quest.ticked.filter((t) => !seenTicks.current!.includes(t));
+  useEffect(() => {
+    if (!toast && onMap && fresh.length) setToast(fresh[0]);
+  }, [toast, onMap, fresh]);
+  if (!onMap) return null;
+  if (quest.briefed && !cardSeen && !quest.complete) {
+    return <QuestCard quest={quest} characters={mission.characters} onAccept={() => { window.sessionStorage.setItem(cardKey, "1"); setCardSeen(true); }} />;
+  }
+  if (toast) {
+    return <ObjectiveToast key={toast} quest={quest} objective={toast} characters={mission.characters} onDone={() => { seenTicks.current!.push(toast); setToast(null); }} />;
+  }
+  if (quest.complete && !mission.finished) return <QuestComplete quest={quest} busy={busy} onContinue={() => void act({ a: "finish" })} />;
+  return null;
+}
+
 /** The body of a Visit 8 scene for the kinds that use the clearer task components; null = MissionWorld's own body. */
-export function MapTask({ child, view, active, busy, act, speech, telemetry, nokt, writingLive = false, noktOnTask = false, noktReads = false, noktAnswering = false }: { child: ChildId; view: ChildView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; nokt: MapNokt; writingLive?: boolean; noktOnTask?: boolean; /** Nov 18: Nokt's writing talk is live (it reads each new version). */ noktReads?: boolean; /** Nov 18 (t11): Nokt's reply in the writing talk is on its way. */ noktAnswering?: boolean }): ReactNode | null {
+export function MapTask({ child, view, active, busy, act, speech, telemetry, nokt, writingLive = false, noktOnTask = false, noktReads = false, noktAnswering = false, onCharacterSpeaking }: { child: ChildId; view: ChildView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; nokt: MapNokt; writingLive?: boolean; noktOnTask?: boolean; /** Nov 18: Nokt's writing talk is live (it reads each new version). */ noktReads?: boolean; /** Nov 18 (t11): Nokt's reply in the writing talk is on its way. */ noktAnswering?: boolean; /** Quest frame: a character answers or speaks («Weiter» waits). */ onCharacterSpeaking?: (speaking: boolean) => void }): ReactNode | null {
+  const characters = view.mission?.characters ?? [];
+  const speaking = onCharacterSpeaking ?? (() => {});
   switch (active.kind) {
+    case "talk":
+      return active.reason ? <CharacterTalk key={active.id} active={active} characters={characters} busy={busy} act={act} transcribe={nokt.transcribe} onSpeaking={speaking} /> : null;
     case "solve": {
       // Step 1 (S1-01): on the focused screen a fact already said by the story line or the question is not repeated in a box.
       const focused = view.mission?.screen === "focused";
@@ -272,7 +310,8 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
       const open = active.solve?.parts.find((p) => p.status === "open") ?? null;
       const afterMiss = !!open && (open.tries > 0 || open.phase !== "answer");
       // Nov 8: one helper per moment. While Nokt talks about this task there is no formula chip and no hint; they return when it closes.
-      const facts = noktOnTask ? [] : (active.solve?.facts ?? []).filter((f) => !focused || (afterMiss && !said.includes(f.toLowerCase().replace(/[.]$/, ""))));
+      // Quest frame (BUILD-BRIEF A7): every number an answer needs is on the question screen from the start.
+      const facts = noktOnTask ? [] : (active.solve?.facts ?? []).filter((f) => !focused || ((afterMiss || !!active.factsUpFront) && !said.includes(f.toLowerCase().replace(/[.]$/, ""))));
       return (
         <div className="grid gap-4" data-testid="map-solve">
           {facts.length ? (
@@ -310,13 +349,24 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
       );
     }
     case "decide":
-      return active.decide ? <DecideTask active={active} busy={busy} act={act} /> : null;
+      return active.decide ? (
+        <div className="grid gap-4">
+          <DecideTask active={active} busy={busy} act={act} />
+          {active.reason ? <CharacterTalk key={active.id} active={active} characters={characters} busy={busy} act={act} transcribe={nokt.transcribe} onSpeaking={speaking} /> : null}
+        </div>
+      ) : null;
     case "listen":
       return <ListenTask child={child} active={active} busy={busy} act={act} speech={speech} telemetry={telemetry} characters={view.mission?.characters ?? []} focused={view.mission?.screen === "focused"} />;
     case "recall":
     case "produce":
-      return <RequestTask active={active} busy={busy} act={act} telemetry={telemetry} />;
+      return (
+        <div className="grid gap-3">
+          {active.recast ? <RecastBubble key={active.recast.line} active={active} characters={characters} onSpeaking={speaking} /> : null}
+          <RequestTask active={active} busy={busy} act={act} telemetry={telemetry} />
+        </div>
+      );
     case "write":
+      if (active.task) return <QuestWrite key={`${active.id}:${active.task.versions}`} active={active} characters={characters} busy={busy} act={act} onSpeaking={speaking} />;
       return active.write?.strict && active.status === "active" && active.write.original !== null ? (
         <StrictWrite key={`${active.id}:${active.write.strict.versions}:${active.write.strict.shown ? "shown" : "own"}`} active={active} busy={busy} act={act} reading={writingLive} noktReads={noktReads} answering={noktAnswering} />
       ) : (

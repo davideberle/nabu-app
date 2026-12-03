@@ -18,6 +18,7 @@
 // voice provider). Isomorphic and dependency-free (node --test).
 // ---------------------------------------------------------------------------------------------------------------------
 
+import { questLines } from "./family-learning-quest.ts";
 import type { LearningContent } from "./family-learning-content.ts";
 import type { MissionActiveView, MissionView } from "./family-learning-mission.ts";
 import type { MissionDef } from "./family-learning-mission-spec.ts";
@@ -413,9 +414,11 @@ export function storyCatalog(content: LearningContent, child: "isabel" | "santia
     for (const st of m.steps) {
       const where = `${child}:${m.visit}/${st.id}`;
       // Step 1: the foreign-language lines of the Visit 9 map mission (Rosa, June) are story-voice lines too.
-      if (m.presentation === "scene" || (m.presentation === "map" && (m.visit === "v10" || m.visit === "v11" || m.visit === "v12"))) for (const l of [...(st.intro ?? []), ...(st.done ?? []), ...Object.values(st.doneBy ?? {}).flat()]) if (l && l.language !== "de") add(l.text, l.speaker, l.language, m, where);
+      if (m.presentation === "scene" || (m.presentation === "map" && (m.visit === "v10" || m.visit === "v11" || m.visit === "v12" || m.visit === "v13"))) for (const l of [...(st.intro ?? []), ...(st.done ?? []), ...Object.values(st.doneBy ?? {}).flat()]) if (l && (l.language !== "de" || (m.quest && l.speaker))) add(l.text, l.speaker, l.language, m, where);
       if (st.kind === "listen" && st.text) add(st.text.body, st.character, st.text.language, m, where);
     }
+    // Dec 3 (quest frame): the quest's own reviewed lines (objective ticks, «Warum?», the writing task, Rosa's recasts, the debrief).
+    if (m.quest) for (const l of questLines(m as unknown as Parameters<typeof questLines>[0])) add(l.text, l.speaker, l.language, m, `${child}:${m.visit}/${l.where}`);
   }
   return [...out.values()].sort((x, y) => (catalogKey(x) < catalogKey(y) ? -1 : 1));
 }

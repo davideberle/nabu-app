@@ -46,6 +46,7 @@ import { HandsKeyboard } from "./hands-keyboard";
 import { MissionWorldChanges } from "./mission-world-changes";
 import type { WorldMarker } from "./expedition-world";
 import { useStorySpeech } from "./narration";
+import { QuestPicture } from "./quest-pictures";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
 
 // The one palette of the mission (shared with the island chips): parchment, bark, ink, sea, signal.
@@ -77,6 +78,8 @@ export type MissionWorldProps = {
   onWalk?: () => void;
   /** Nokt is reading his sentence: the scene has no way back until that talk ends. */
   sceneLocked?: boolean;
+  /** Quest frame (Dec 3): a character is answering or speaking — «Weiter» waits (BUILD-BRIEF A3). */
+  sceneWaiting?: boolean;
   /**
    * Content v7 (map missions): the body of a scene for the kinds that use the clearer Visit 7/8 task components (solve,
    * decide, listen, request, write) — or extra content above a story/outcome (the chosen plan). null = the Visit 6 body.
@@ -375,7 +378,7 @@ function useStageFit(ref: React.RefObject<HTMLDivElement | null>) {
 
 const CHARACTER_NAME: Record<string, string> = {};
 
-export function MissionWorld({ child, view, mission, markers, busy, act, speech, onWalk, renderTask, sceneLocked = false }: MissionWorldProps) {
+export function MissionWorld({ child, view, mission, markers, busy, act, speech, onWalk, renderTask, sceneLocked = false, sceneWaiting = false }: MissionWorldProps) {
   const graph = useMemo(() => buildGraph(mission), [mission]);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -470,7 +473,7 @@ export function MissionWorld({ child, view, mission, markers, busy, act, speech,
     return (
       <div className="flex w-full flex-col gap-3" data-testid="mission-world" data-home-map="true" data-position={mission.position} data-active={active?.id ?? ""}>
         {active ? (
-          <ScenePanel child={child} view={view} mission={mission} active={active} busy={busy} act={act} speech={speech} placeLabel={placeOf(mission.position)?.label ?? ""} renderTask={renderTask} locked={sceneLocked} />
+          <ScenePanel child={child} view={view} mission={mission} active={active} busy={busy} act={act} speech={speech} placeLabel={placeOf(mission.position)?.label ?? ""} renderTask={renderTask} locked={sceneLocked} waiting={sceneWaiting} />
         ) : (
           <div ref={fill.ref} style={fill.style} className="w-full overflow-hidden rounded-3xl" data-testid="mission-map">
             <HomeMapLazy child={child} map={view.homeMap} at={mission.position} busy={busy} onArrive={(place) => void enterPlace(place)}>
@@ -593,7 +596,7 @@ export function MissionWorld({ child, view, mission, markers, busy, act, speech,
 
         {/* --- the open scene (same palette, same plates) --- */}
         {active ? (
-          <ScenePanel child={child} view={view} mission={mission} active={active} busy={busy} act={act} speech={speech} placeLabel={placeOf(mission.position)?.label ?? ""} renderTask={renderTask} locked={sceneLocked} />
+          <ScenePanel child={child} view={view} mission={mission} active={active} busy={busy} act={act} speech={speech} placeLabel={placeOf(mission.position)?.label ?? ""} renderTask={renderTask} locked={sceneLocked} waiting={sceneWaiting} />
         ) : null}
       </div>
 
@@ -683,6 +686,11 @@ const CHARACTER_PLATE: Record<string, PlateId> = { keeper: "keeper", planner: "p
 /** Nov 18 (one art style): the scene portraits of the island's people in the map's cozy 3D style (like Dr. Mateo's), used in
  *  the scene banner instead of the painted island plate. The plates stay on the painted island itself. */
 const CHARACTER_PORTRAIT: Record<string, string> = { supplier: cozyRosa.src, planner: cozyBaumann.src, keeper: cozyJune.src };
+/** Quest frame (Dec 3): a character's face for the conversation panel (its painted portrait, else its island plate's face). */
+export function characterPortrait(c: { plate?: string; portrait?: string } | null | undefined): string | null {
+  if (!c) return null;
+  return c.portrait ?? CHARACTER_PORTRAIT[c.plate ?? ""] ?? null;
+}
 const PLACE_PLATE: Record<string, PlateId> = { workshop: "workshop", office: "office", shop: "shop", harbormaster: "harbormaster" };
 
 /** Where the scene camera looks for each place (stage units): the building or the stretch of shore that makes the place recognisable. */
@@ -829,7 +837,7 @@ function SceneBar({ placeLabel, title, finished, progress, busy, onBack }: { pla
   );
 }
 
-function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabel, renderTask, locked = false }: { child: ChildId; view: ChildView; mission: MissionView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; placeLabel: string; renderTask?: (active: MissionActiveView) => ReactNode | null; /** Nokt is talking about his sentence: no way out of the scene until it ends. */ locked?: boolean }) {
+function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabel, renderTask, locked = false, waiting = false }: { child: ChildId; view: ChildView; mission: MissionView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; placeLabel: string; renderTask?: (active: MissionActiveView) => ReactNode | null; /** Nokt is talking about his sentence: no way out of the scene until it ends. */ locked?: boolean; /** Quest frame: a character is answering or speaking. */ waiting?: boolean }) {
   const finished = active.status !== "active";
   const custom = renderTask ? renderTask(active) : null;
   const storyLike = active.kind === "story" || active.kind === "outcome";
@@ -845,7 +853,8 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
   // Nov 8: one layout for both children. The banner carries the scene's character and its one current line; a character's short
   // line in English or Spanish is spoken by its own recorded voice (never skipped: the buttons wait for it).
   const bannerLine = (finished ? active.done[0] : active.intro[0]) ?? null;
-  const spoken = focused && bannerLine && bannerLine.language !== "de" && bannerLine.speaker ? bannerLine : null;
+  // Quest frame (Dec 3, BUILD-BRIEF A3): in a quest every character line is spoken (German too), and «Weiter» waits for it.
+  const spoken = focused && bannerLine && bannerLine.speaker && (bannerLine.language !== "de" || !!mission.quest) ? bannerLine : null;
   const story = useStorySpeech(mission.characters);
   const [replays, setReplays] = useState(0);
   const spokenKey = spoken ? `${active.id}|${finished ? "done" : "intro"}|${replays}` : "";
@@ -874,12 +883,13 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
         {active.title}
       </h2>
       {active.kind !== "typing-block" && !focused ? <Lines lines={active.intro} mission={mission} /> : null}
+      {mission.quest && active.questPicture ? <div className="flex justify-center" data-testid="quest-scene-picture"><QuestPicture id={active.questPicture} className="h-56 w-full max-w-[420px]" /></div> : null}
       {custom && storyLike ? custom : null}
       {active.kind === "outcome" && OUTCOME_ART[active.id] ? (
         // eslint-disable-next-line @next/next/no-img-element -- a fixed painted scene, served from /_next/static/media like the portraits
         <img src={OUTCOME_ART[active.id].src} width={OUTCOME_ART[active.id].width} height={OUTCOME_ART[active.id].height} alt="" className="h-auto w-full max-w-[360px] self-center" data-testid="outcome-art" data-art={active.id} />
       ) : null}
-      {storyLike ? <StoryTask active={active} busy={busy || saying} act={act} label={mission.presentation === "map" ? (active.kind === "outcome" ? "Fertig" : "Verstanden") : undefined} /> : null}
+      {storyLike ? <StoryTask active={active} busy={busy || saying || waiting} act={act} label={mission.presentation === "map" ? (active.kind === "outcome" ? "Fertig" : "Verstanden") : undefined} /> : null}
       {/* Nov 22 (both children): while the character's line that follows his answer plays (the done line of a finished beat), every
           answer control is locked and dimmed; «Weiter» already waits for it. Replay stays in the banner. */}
       <fieldset disabled={feedbackLock} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", feedbackLock && "opacity-60")} data-testid="scene-answers" data-locked={feedbackLock ? "feedback" : "open"}>
@@ -899,7 +909,7 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
               <p className="text-lg">{active.home.replace(/^Für zuhause:\s*/, "")}</p>
             </div>
           ) : null}
-          <button type="button" className={btnPrimary} style={btnPrimaryStyle} disabled={busy || saying} onClick={() => void act({ a: "leave" })} data-testid="scene-continue" data-fold="primary" data-waiting={saying ? "narration" : undefined} autoFocus>
+          <button type="button" className={btnPrimary} style={btnPrimaryStyle} disabled={busy || saying || waiting} onClick={() => void act({ a: "leave" })} data-testid="scene-continue" data-fold="primary" data-waiting={saying ? "narration" : waiting ? "character" : undefined} autoFocus>
             {focused ? "Weiter →" : "Weiter auf der Insel →"}
           </button>
         </div>

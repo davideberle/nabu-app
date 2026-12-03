@@ -105,7 +105,7 @@ export function Debrief({
     </div>
   );
   const ideas = debrief?.askingNext
-    ? [...(reflection.adventure?.choices.map((c) => ({ id: c.id, label: choiceWord(c), picture: <ChoicePicture picture={c.picture} /> })) ?? debrief.ideas), { id: "unsure", label: "Weiss ich noch nicht" }, { id: "skip", label: "Überspringen" }]
+    ? [...(reflection.adventure?.choices.map((c) => ({ id: c.id, label: choiceWord(c), picture: <ChoicePicture picture={c.picture} /> })) ?? debrief.ideas), { id: "unsure", label: "Weiss ich noch nicht" }]
     : null;
   // Nov 18: the look back's Nokt panel opening (it has no close: it ends by itself).
   const openedRef = useRef(false);

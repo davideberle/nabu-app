@@ -64,6 +64,8 @@ import { liveTutorDeferred } from "./family-learning-deferral.ts";
 import { farewellScreenLines } from "./family-learning-narration.ts";
 import { applyMissionAction, buildMissionView, fillStoryTokens, chosenGrid, chosenOption, madeStep, mapEnding, narratedWorkshopEnding, narratedWorkshopRecap, workshopEnding, workshopRecap, missionDefFor, MissionOpError, newMissionRun, pendingInterest, recordInterest, stepStatuses, storyPicture, visibleWorld, type InterestRecord, type MissionAction, type MissionRun, type MissionView } from "./family-learning-mission.ts";
 import { applyNoktTalk, noktTalkView } from "./family-learning-nokt-talk.ts";
+import { placeWish } from "./family-learning-quest.ts";
+import { characterGender } from "./family-voice-registry.ts";
 import { originWithoutBinding, provenanceOf, receiptOrigin as bindReceipt, type InvalidReceipt, type ReceiptInput, type VerifiedReceipt } from "./family-learning-trust.ts";
 import {
   childFacingUnclear,
@@ -802,7 +804,7 @@ export type LearningOp =
   /** `deferred` (D1, 2026-10-11): the owner-deferral transition for an ALREADY-ACTIVE `explain` stage of a deferred visit — not the child's skip; accepted only there. */
   | { op: "skip-stage"; stage: StageId; reason: "time" | "child" | "deferred" }
   | { op: "save-log"; text: string; modality?: "typed" | "spoken" }
-  | { op: "reflect"; optionId: string | null; difficultySkipped?: boolean; feedback?: { enjoyment?: string | null; clarity?: string | null }; interest?: { kind: InterestRecord["kind"]; text?: string | null; choice?: string | null } }
+  | { op: "reflect"; optionId: string | null; difficultySkipped?: boolean; feedback?: { enjoyment?: string | null; clarity?: string | null }; interest?: { kind: InterestRecord["kind"]; text?: string | null; choice?: string | null }; /** Quest frame (Dec 3): the debrief conversation — his answers verbatim (typed or spoken). */ debrief?: { tricky: string; next: string; via?: { tricky?: "typed" | "voice"; next?: "typed" | "voice" } } }
   /** Content v5 (Visit 6): one action of the reviewed mission (stage `mission`). */
   | { op: "mission"; action: MissionAction }
   /** Content v5: the next-visit interest asked at the next entry after an early exit (only while one is pending). */
@@ -991,6 +993,9 @@ export function nextVisitAvailability(
   // Content v10 (2026-11-18): the map mission `v12` («Den Teich füllen») follows Visit 10. Under the cap a running v12 is parked.
   const hasV12 = content.visits.some((v) => v.id === "v12");
   if (hasV12 && !finished.includes("v12")) return { visit: "v12", availableAt: null };
+  // Content v11 (2026-12-03): the first quest `v13` («Flips Speiseplan») follows Visit 11. Under the cap a running v13 is parked.
+  const hasV13 = content.visits.some((v) => v.id === "v13");
+  if (hasV13 && !finished.includes("v13")) return { visit: "v13", availableAt: null };
   return { visit: null, availableAt: null, reason: "all-visits-done" };
 }
 
@@ -2483,6 +2488,28 @@ export function applyLearningOp(input: MissionState, op: LearningOp, env: OpEnv)
 
     case "reflect": {
       requireStage(state, content, "reflect");
+      // Quest frame (Dec 3, BUILD-BRIEF A10): a quest ends with the debrief conversation instead of the end questionnaire. His
+      // two answers are stored verbatim with the placement of his wish against the chapter roadmap (for the parent report).
+      const questDef = missionDefFor(content, currentVisit(state).id)?.quest ?? null;
+      if (questDef) {
+        const visit = currentVisit(state);
+        const d = op.debrief;
+        const tricky = typeof d?.tricky === "string" ? d.tricky.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+        const next = typeof d?.next === "string" ? d.next.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+        if (!tricky || !next) throw new LearningOpError("invalid", "the debrief asks two things — answer both in your own words");
+        const placement = placeWish(next, questDef);
+        const via = { tricky: d?.via?.tricky === "voice" ? "voice" as const : "typed" as const, next: d?.via?.next === "voice" ? "voice" as const : "typed" as const };
+        state.debriefs = [...(state.debriefs ?? []), { quest: questDef.id, visit: visit.id, tricky, next, placement, at: nowIso, via }];
+        records.samples.push({ id: env.newId(), visitId: visit.id, taskId: `${questDef.id}/debrief/tricky`, kind: "self_report", language: "de", modality: via.tricky, text: tricky, metrics: { quest: questDef.id, question: questDef.debrief.tricky }, at: nowIso });
+        recordInterest(state, records, { kind: "text", text: next, uncertainty: `Platzierung: ${placement.kind}${placement.title ? ` (${placement.title})` : ""} — vom App-Wortabgleich, nicht interpretiert` }, visit.id, "debrief", nowIso, env.newId, null);
+        visit.reflection = null;
+        visit.finishedAt = nowIso;
+        visit.stageIndex += 1;
+        state.currentVisit = null;
+        finishedVisit = visit.id;
+        result = { finished: visit.id, placement };
+        break;
+      }
       const difficultyOptional = typeof content.reflection.skipLabel === "string";
       if (op.optionId !== null && op.optionId !== undefined && !content.reflection.options.some((o) => o.id === op.optionId)) throw new LearningOpError("invalid", "unknown reflection option");
       if ((op.optionId === null || op.optionId === undefined) && !difficultyOptional) throw new LearningOpError("invalid", "difficulty is required by this content");
@@ -3003,6 +3030,8 @@ export type ChildView = {
   reflection: { prompt: string; options: { id: string; label: string }[]; skipLabel: string | null; dimensions: { id: string; prompt: string; options: { id: string; label: string; picture?: string }[]; skipLabel: string }[]; nextInterest: import("./family-learning-mission-spec.ts").NextInterestDef | null; adventure?: import("./family-learning-mission-spec.ts").MissionNextAdventure | null; closing?: ClosingView | null } | null;
   /** Content v5 (Visit 6): the running mission (stage `mission`), answer keys stripped. */
   mission: MissionView | null;
+  /** Quest frame (Dec 3): at the end of a quest visit, the debrief conversation (replaces the end questionnaire). */
+  questDebrief?: { quest: import("./family-learning-quest.ts").QuestDef; characters: MissionView["characters"]; taler: number } | null;
   /** Step 2 B: the home map (present only when FAMILY_HOME_MAP enables it for this child). */
   homeMap?: import("./family-home-map-view.ts").HomeMapView;
   /** Content v5 (V6-11): the next-visit question is still unanswered for this visit (asked at the next entry, never inferred). */
@@ -3064,7 +3093,7 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
       case "log-transfer": return "Schreib einen neuen kurzen Satz.";
       case "summary": return "Das hast du heute geschafft.";
       case "reflect": return "Wie war es heute?";
-      case "mission": return state.currentVisit === "v12" ? "Geh über die Insel: Füll den Teich für die Schildkröte." : state.currentVisit === "v11" ? "Geh über die Insel: Plan den Teich für die Schildkröte." : state.currentVisit === "v10" ? "Geh über die Insel: Bau die Wasserleitung zum Gewächshaus." : state.currentVisit === "v9" ? "Geh über die Insel: Plan das neue Gewächshaus." : state.currentVisit === "v8" ? "Hilf Rosa, die Setzlinge in den Inselgarten zu bringen." : "Geh über die Insel: Finde heraus, was das Schiff braucht.";
+      case "mission": return state.currentVisit === "v13" ? "Quest: Finde heraus, was Flip frisst und wie viel." : state.currentVisit === "v12" ? "Geh über die Insel: Füll den Teich für die Schildkröte." : state.currentVisit === "v11" ? "Geh über die Insel: Plan den Teich für die Schildkröte." : state.currentVisit === "v10" ? "Geh über die Insel: Bau die Wasserleitung zum Gewächshaus." : state.currentVisit === "v9" ? "Geh über die Insel: Plan das neue Gewächshaus." : state.currentVisit === "v8" ? "Hilf Rosa, die Setzlinge in den Inselgarten zu bringen." : "Geh über die Insel: Finde heraus, was das Schiff braucht.";
     }
   }
   const availability = nextVisitAvailability(state, content, now);
@@ -3081,10 +3110,18 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
     if (availability.visit === "v9") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v9") ?? 8}): das grössere Gewächshaus.`;
     if (availability.visit === "v11") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v11") ?? 10}): die Schildkröte.`;
     if (availability.visit === "v12") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v12") ?? 11}): den Teich füllen.`;
+    if (availability.visit === "v13") return `Eine neue Quest (Besuch ${visitOrdinal(state, "v13") ?? 12}): Flips Speiseplan.`;
     if (availability.visit === "v10") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v10") ?? 9}): die Wasserleitung.`;
     return "Zurück zur Basis — ein neuer Besuch wartet.";
   }
   return "Alle Besuche sind geschafft.";
+}
+
+/** Quest frame: what the debrief conversation needs (the reviewed quest lines, the host's face, the Inselkasse) — no answer keys. */
+function questDebriefView(state: MissionState, content: LearningContent, visit: VisitId): ChildView["questDebrief"] {
+  const def = missionDefFor(content, visit);
+  if (!def?.quest) return null;
+  return { quest: def.quest, characters: def.characters.map((c) => ({ ...c, gender: characterGender(content.contentId, c) })), taler: state.island?.taler ?? def.quest.kasse.start };
 }
 
 /** Optional per-request inputs of the view (follow-on): the learner's time zone, the stored reviews the progress strip may cite and the served vocabulary inventory. */
@@ -3446,6 +3483,7 @@ export function buildChildView(state: MissionState, content: LearningContent, se
     transfer,
     reflection: stage === "reflect" ? fillStoryTokens({ prompt: (running ? missionDefFor(content, running.id)?.closing?.prompt : null) ?? content.reflection.prompt, options: content.reflection.options, skipLabel: content.reflection.skipLabel ?? null, dimensions: closingDimensions(content, running ? missionDefFor(content, running.id) : null), nextInterest: running && missionDefFor(content, running.id)?.noNextChoice ? null : content.reflection.nextInterest ?? null, adventure: running ? missionDefFor(content, running.id)?.nextAdventure ?? null : null, ...(running ? { closing: closingView(state, content, running.id) } : {}) }, state.story) : null,
     mission: stage === "mission" && running ? fillStoryTokens(buildMissionView(state, content, running.id, { tutorAvailable: options.tutorAvailable === true }), state.story) : null,
+    questDebrief: stage === "reflect" && running ? questDebriefView(state, content, running.id) : null,
     interestPrompt: (() => {
       const ni = content.reflection.nextInterest;
       const pending = ni && stage !== "reflect" ? pendingInterest(state, content) : null;

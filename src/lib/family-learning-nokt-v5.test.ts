@@ -18,7 +18,8 @@ const check = (purpose: NoktTalkPurpose, phase: NoktTalkPhase, transcript: { rol
 
 describe("prompt v5", () => {
   it("is a new version with the helper rules for tasks and the teacher rules for the sentence", () => {
-    equal(NOKT_TALK_PROMPT_VERSION, "nokt-talk-de-2026-11-18-v5");
+    // Dec 3 (quest frame): v6 adds the character purpose and drops the look back's «Überspringen» line (no skip in a visit).
+    equal(NOKT_TALK_PROMPT_VERSION, "nokt-talk-de-2026-12-03-v6");
     const visit = talkSystemPrompt("visit");
     ok(/Helfer, kein Quizmaster/.test(visit));
     ok(/hat deine Antwort KEINE Frage/.test(visit));
@@ -28,8 +29,8 @@ describe("prompt v5", () => {
     ok(/Was kommt am Ende eines Satzes\?/.test(writing));
     ok(/schreibst seinen Satz nie richtig für ihn hin/.test(writing));
     const debrief = talkSystemPrompt("debrief");
-    ok(/nur EINE Frage/.test(debrief) && /Überspringen/.test(debrief));
-    for (const p of ["home", "welcome", "visit", "writing", "debrief"] as const) {
+    ok(/nur EINE Frage/.test(debrief) && !/Überspringen/.test(debrief));
+    for (const p of ["home", "welcome", "visit", "writing", "debrief", "character"] as const) {
       const sys = talkSystemPrompt(p);
       ok(!sys.includes("ß"), `${p}: Swiss spelling`);
       ok(sys.length < 6000, `${p}: fits the runtime's system limit (${sys.length})`);

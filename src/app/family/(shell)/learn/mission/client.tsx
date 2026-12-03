@@ -53,6 +53,7 @@ import { learningHomeHref } from "@/lib/family-learning-exit";
 import { StoryVoiceContext } from "@/components/family/learning/narration";
 import type { NoktTalkTurnFn } from "@/components/family/learning/nokt-talk";
 import { Debrief } from "@/components/family/learning/debrief";
+import { QuestDebrief } from "@/components/family/learning/quest-frame";
 import type { MissionAction } from "@/lib/family-learning-mission";
 import { CharacterBeat, HarborPlan, IslandStage, LogReview, WordbookPanel } from "@/components/family/learning/harbor-stages";
 import { NabuSidebar } from "@/components/family/learning/nabu-sidebar";
@@ -907,7 +908,26 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
                   />
                 ) : null}
                 {stage === "log" ? <SaveLog view={view} busy={busy} gate={gate} onSubmit={(text, modality) => void mutate({ op: "save-log", text, modality })} /> : null}
-                {stage === "reflect" && view.reflection?.closing?.narrated ? (
+                {stage === "reflect" && view.questDebrief ? (
+                  // Quest frame (Dec 3, BUILD-BRIEF A10): the debrief conversation replaces the end questionnaire.
+                  <QuestDebrief
+                    key={identityKey(view)}
+                    debrief={view.questDebrief}
+                    busy={busy}
+                    transcribe={view.nokt?.mic ? (audio, fileName, signal) => learning.transcribeNokt(child, audio, fileName, { signal }) : null}
+                    onFinish={async (answers) => {
+                      const identity = visitIdentity();
+                      const key = `quest-debrief-${view.visit?.id ?? ""}-${view.visit?.startedAt ?? ""}`;
+                      const outcome = await mutate({ op: "reflect", optionId: null, debrief: answers } as LearningOp, { idempotencyKey: key });
+                      const ok = !!outcome && outcome.ok && (outcome.status === "applied" || outcome.status === "replayed");
+                      if (ok) {
+                        flushTelemetry(true, identity, `ui-${key}`);
+                        router.push(learningHomeHref(child));
+                      }
+                      return ok;
+                    }}
+                  />
+                ) : stage === "reflect" && view.reflection?.closing?.narrated ? (
                   // Isabel Visit 2+: one spoken question per screen, then the spoken goodbye (no Nokt, no microphone).
                   <WorkshopClosing
                     key={identityKey(view)}
@@ -1156,7 +1176,7 @@ function StartOrWait({ child, view, busy, onStart, notice, markers }: { child: C
           {notice ? <p className="mt-2 text-base text-primary">{notice}</p> : null}
           {nextDef ? (
             <button ref={startRef} type="button" onClick={onStart} disabled={busy} className={cn(primaryButton, "mt-4 min-h-16 px-8 text-xl")} data-testid="start-visit" data-visit={nextDef} data-ordinal={view.next.ordinal ?? ""}>
-              {nextDef === "v1" ? "Los geht's" : nextDef === "v4" || nextDef === "v5" || nextDef === "v6" || nextDef === "v7" || nextDef === "v8" || nextDef === "v9" || nextDef === "v10" || nextDef === "v11" || nextDef === "v12" ? `Besuch ${view.next.ordinal ?? (nextDef === "v10" ? 9 : nextDef === "v9" ? 8 : nextDef === "v8" ? 7 : nextDef === "v7" ? 6 : nextDef === "v6" ? 5 : nextDef === "v5" ? 4 : 3)} starten` : nextDef === "v3" ? "Angefangene Aufgabe zu Ende bringen" : "Weiter geht's"}
+              {nextDef === "v1" ? "Los geht's" : nextDef === "v4" || nextDef === "v5" || nextDef === "v6" || nextDef === "v7" || nextDef === "v8" || nextDef === "v9" || nextDef === "v10" || nextDef === "v11" || nextDef === "v12" || nextDef === "v13" ? `Besuch ${view.next.ordinal ?? (nextDef === "v10" ? 9 : nextDef === "v9" ? 8 : nextDef === "v8" ? 7 : nextDef === "v7" ? 6 : nextDef === "v6" ? 5 : nextDef === "v5" ? 4 : 3)} starten` : nextDef === "v3" ? "Angefangene Aufgabe zu Ende bringen" : "Weiter geht's"}
             </button>
           ) : null}
         </div>
@@ -1604,9 +1624,6 @@ function ReasoningStage({ view, busy, gate, open, onOpen, onSkip }: { view: Chil
         <button ref={ref} type="button" onClick={onOpen} disabled={busy} className={primaryButton} data-testid="reasoning-open">
           {open ? "Nabu ist offen" : childTurns ? "Weiter mit Nabu" : "Mit Nabu sprechen"}
         </button>
-        <button type="button" onClick={onSkip} disabled={busy} className={secondaryButton} data-testid="stage-skip">
-          {view.visit?.overBudget ? "Heute überspringen (Zeit)" : "Überspringen"}
-        </button>
       </div>
     </div>
   );
@@ -1635,9 +1652,6 @@ function Explain({ busy, gate, overBudget, onSubmit, onSkip }: { busy: boolean; 
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy || !text.trim()} className={primaryButton}>
           Speichern
-        </button>
-        <button type="button" onClick={onSkip} disabled={busy} className={secondaryButton} data-testid="stage-skip">
-          {overBudget ? "Heute überspringen (Zeit)" : "Überspringen"}
         </button>
       </div>
     </form>
@@ -1811,9 +1825,6 @@ function LanguageSegment({ child, view, busy, gate, speech, support, onStep, onC
         </div>
       ) : null}
 
-      <button type="button" onClick={onSkip} disabled={busy} className={cn("inline-flex min-h-12 items-center self-start rounded-full px-4 text-base text-tertiary hover:text-primary", focusRing)} data-testid="stage-skip">
-        {view.visit?.overBudget ? "Heute überspringen (Zeit)" : "Überspringen"}
-      </button>
     </div>
   );
 }
@@ -2002,9 +2013,6 @@ function TypingSegment({ view, busy, gate, onLesson, onLabel, onSkip }: {
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy || labelTyped.length === 0} className={primaryButton} data-testid="label-save">
               Schild aufhängen
-            </button>
-            <button type="button" onClick={onSkip} disabled={busy} className={secondaryButton}>
-              {view.visit?.overBudget ? "Heute überspringen (Zeit)" : "Überspringen"}
             </button>
           </div>
         </form>

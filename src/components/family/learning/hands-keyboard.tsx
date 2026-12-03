@@ -308,11 +308,6 @@ export function PlacementDemo({ fingers, home, lessonKeys, onDone, autoFocus = t
             Von vorn
           </button>
         ) : null}
-        {!last ? (
-          <button type="button" className={cn("inline-flex min-h-12 items-center rounded-full px-4 text-base text-tertiary hover:text-primary", focusRing)} onClick={onDone} data-testid="demo-skip">
-            Überspringen
-          </button>
-        ) : null}
       </div>
     </div>
   );
