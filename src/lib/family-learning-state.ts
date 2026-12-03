@@ -477,6 +477,10 @@ export type MissionState = {
     alignment?: TypingAlignment | null;
   };
   station?: StationState;
+  /** Quest frame (Dec 3, content v11): the Inselkasse — Inseltaler of the island game, kept with HIS learning state; never the Family wallet or real coins. */
+  island?: import("./family-learning-quest.ts").IslandState;
+  /** Quest frame: the debrief conversation per quest (his answers verbatim, the placement of his wish), for the parent report. */
+  debriefs?: (import("./family-learning-quest.ts").DebriefRecord & { quest: string; visit: VisitId })[];
   /** Visit 4 (content v3, 2026-10-04): the pier in the bay — additive; absent on earlier rows. */
   pier?: PierState;
   /** Visit 5 (content v4, 2026-10-10): the harbor — additive; absent on earlier rows. */

@@ -14,6 +14,10 @@
 // reconciliation (`family-learning-content.ts`) for content version 5.
 // ---------------------------------------------------------------------------
 
+import { checkQuest } from "./family-learning-quest.ts";
+import { checkQuestionNumbers, listeningNumbersProblems } from "./family-learning-question-numbers.ts";
+import { checkWritingTaskDef } from "./family-learning-writing-task.ts";
+
 export type MissionLanguage = "de" | "en" | "es";
 
 export type MissionPlace = {
@@ -29,7 +33,7 @@ export type MissionPlace = {
 };
 
 /** `voice`: the story voice slot of the six-slot registry (`family-voice-registry.ts`, 2026-10-29); optional — earlier characters keep their routes. */
-export type MissionCharacter = { id: string; name: string; role: string; language: MissionLanguage; plate: string; /** A scene portrait file (public path) when the character has no island plate. */ portrait?: string; voice?: import("./family-voice-registry.ts").VoiceSlot };
+export type MissionCharacter = { id: string; name: string; role: string; language: MissionLanguage; plate: string; /** A scene portrait file (public path) when the character has no island plate. */ portrait?: string; voice?: import("./family-voice-registry.ts").VoiceSlot; /** Quest frame (Dec 3): the place this character always stands at (validator: steps with this character happen there). */ home?: string };
 
 /** A line of a story beat or a character; `de` is the reviewed German translation (opening it is recorded as support). */
 export type MissionLine = { speaker: string | null; text: string; language: MissionLanguage; de?: string | null; /** Nov 22 (Isabel Visit 7): this line states a fact — said once per visit (content check). */ fact?: boolean };
@@ -93,6 +97,8 @@ export type MissionProduce = {
   nearMiss?: { ack: string };
   /** Content v7: target words the step itself models in its intro (a supported exchange) — supplied from the opening, never fresh recall. */
   modelled?: string[];
+  /** Quest frame (Dec 3): the character stays in her language — German or mixed words are recast (reviewed glossary). */
+  recast?: import("./family-learning-quest.ts").RecastSpec;
 };
 
 /** Content v6: an exact quantity picture (`total` objects in containers of `perGroup`); numbers come from the data, never from art. */
@@ -167,6 +173,12 @@ export type MissionPart = {
   choices?: number[];
   /** Nov 21: the counters picture appears only after a first miss (the spoken number word is the stimulus). */
   countersAfterMiss?: boolean;
+  /** Quest frame (Dec 3): the arithmetic the answer uses (its literals must be on the question screen; its value must be the answer). */
+  calc?: string | null;
+  /** Quest frame: numbers he is not expected to find on the screen (a known conversion). */
+  known?: number[];
+  /** Quest frame: the answer is counted on this picture (no numbers needed on the screen). */
+  counted?: string;
 };
 
 /**
@@ -225,6 +237,8 @@ export type MissionWrite = {
 
   /** Reviewed lines of the app's own correction for each mechanical rule (child-facing). */
   mechanicsLines?: Partial<Record<"capital-start" | "end-mark", string>>;
+  /** Quest frame (Dec 3): the check against the task (sentences, full sentences, parts answered) before the spelling review. */
+  task?: import("./family-learning-writing-task.ts").WritingTask;
 };
 
 /** Content v7: a judgment between plans — every `viable` option is a legitimate choice (none is "the" answer); a non-viable one breaks a stated rule and gets its reviewed explanation. */
@@ -254,6 +268,8 @@ export type MissionDecide = {
   noktAfterWrong?: number;
   /** Planned reflection about the reason (with the verified tutor only; never a scored explanation). */
   reflect?: { prompt: string };
+  /** Quest frame (Dec 3): the right pick counts only with a reason («Warum?»); without one it is stored «ohne Begründung». */
+  why?: import("./family-learning-quest.ts").ReasonSpec;
 };
 
 export type MissionCalc = {
@@ -316,10 +332,16 @@ export const WORKSHOP_PICTURES = [
   "signs-three", "stomach-bread", "stomach-tiny", "tens-boxes-4", "tens-boxes-empty", "tens-hear-24",
   "tens-ones", "waldfee", "warm-blanket", "peek-feathers", "next-sing", "next-winter",
   "next-nestbuild", "use-protect", "use-fly", "use-eat", "weather-rain", "chick-hungry",
+  // Dec 3 — Santiago Visit 12 «Flips Speiseplan» (drawn in code; photos are webp with a credit line)
+  "flip-pond-lettuce", "flip-pond", "flip-dive", "photo-loggerhead-pool", "photo-loggerhead-jaws", "photo-green-turtle-seagrass",
+  "photo-plastic-bags", "photo-barrel-jellyfish", "photo-loggerhead-check", "shell-loggerhead", "shell-loggerhead-side", "shell-green",
+  "place-value-4000", "scale-4060", "bowls-7", "bowls-3", "shop-bags", "kasse", "feed-morning", "feed-evening", "feed-night",
+  "crab-pieces", "crab-whole", "crab-cooked", "leftovers-out", "leftovers-in", "leftovers-tomorrow", "leftovers-bin", "notebook",
+  "bowl-more", "pump-alone", "krankenakte", "weight-chart",
 ] as const;
 export type WorkshopPicture = (typeof WORKSHOP_PICTURES)[number];
 
-export type MissionStepKind = "story" | "read" | "listen" | "calc" | "choice" | "produce" | "recall" | "typing-block" | "outcome" | "solve" | "write" | "decide" | "match" | "craft";
+export type MissionStepKind = "story" | "read" | "listen" | "calc" | "choice" | "produce" | "recall" | "typing-block" | "outcome" | "solve" | "write" | "decide" | "match" | "craft" | "talk";
 
 /**
  * Isabel's workshop — supported letter/word learning for a beginning reader (`read` steps). Offered as an explicit switch
@@ -440,6 +462,8 @@ export type MissionStep = {
   priorKnowledge?: { know: string; show: string; right: string; wrong: string; order: string; objective: string };
   /** Nov 22 (a `spell` question): the word was said in the intro, so she may answer without tapping the ear first. */
   listenOptional?: boolean;
+  /** Quest frame (Dec 3): a short conversation with the character (`kind: "talk"`) — the app judges his reason by its words. */
+  talk?: import("./family-learning-quest.ts").ReasonSpec;
   /** Supplies granted when the step ends (any outcome that lets the mission continue). */
   supplies?: Record<string, number>;
 };
@@ -524,6 +548,8 @@ export type MissionDef = {
   characters: MissionCharacter[];
   steps: MissionStep[];
   world: MissionWorldChange[];
+  /** Quest frame (Dec 3, BUILD-BRIEF A1): the mission is played as a quest (briefing, quest card, objectives, completion, debrief). */
+  quest?: import("./family-learning-quest.ts").QuestDef;
   /** Every Santiago mission has exactly one typing block; Isabel's workshop has none (no typing is asked of her). */
   typingBlock?: MissionTypingBlock;
   /** Planned length in minutes — a calibration estimate, never a countdown. */
@@ -560,7 +586,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const str = (v: unknown) => typeof v === "string" && v.trim().length > 0;
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
-export const MISSION_STEP_KINDS: readonly MissionStepKind[] = ["story", "read", "listen", "calc", "choice", "produce", "recall", "typing-block", "outcome", "solve", "write", "decide"];
+export const MISSION_STEP_KINDS: readonly MissionStepKind[] = ["story", "read", "listen", "calc", "choice", "produce", "recall", "typing-block", "outcome", "solve", "write", "decide", "talk"];
 
 /** Exact inventory of content version 5, by stable id (reconciliation contract). */
 export const EXPECTED_MISSION_IDS_V5: readonly string[] = ["MISSION-SHIP-SUPPLY"];
@@ -582,9 +608,11 @@ export const EXPECTED_MISSION_STEP_IDS_TURTLE: readonly string[] = ["T1-BEACH", 
 /** Content v10 (Santiago Visit 11): fill the pond. */
 export const EXPECTED_MISSION_IDS_V10: readonly string[] = [...EXPECTED_MISSION_IDS_V9, "MISSION-TURTLE-FILL"];
 export const EXPECTED_MISSION_STEP_IDS_FILL: readonly string[] = ["F1-POND", "F1R-RADIO", "F2-AROUND", "F2C-STONES", "F2S-PIEDRAS", "F3-TANK", "F3E-BARREL", "F3H-SUMMER", "F4-MATEO", "F4E-DIEZ", "F4H-LATER", "F5-LITERS", "F5E-TWO", "F5H-LATER", "F6-BUCKETS", "F6E-BUCKETS-SMALL", "F6H-BIG-BUCKET", "F7-BOMBA", "F7J-SPOT", "F8-PUMP", "F8E-PUMP-SHORT", "F8H-PUMP-LATER", "F9-JUNE", "F9H-NET", "F10-TYPING", "F11-JOURNAL", "F12-END"];
-export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
+export const EXPECTED_MISSION_IDS_V11: readonly string[] = [...EXPECTED_MISSION_IDS_V10, "MISSION-FLIP-FOOD"];
+export const EXPECTED_MISSION_STEP_IDS_FLIP: readonly string[] = ["Q1-BRIEFING", "Q2-ARTEN", "Q2-PANZER", "Q2-KOPF", "Q2-GRAS", "Q3-PLATES", "Q3E-PLATES-HELP", "Q3H-GREEN", "Q4-FOOD", "Q5-PLASTIC", "Q5H-WHY", "Q5T-PLASTIK", "Q6-NULLEN", "Q6-GRAMS", "Q6E-KILO", "Q6H-SCALE", "Q7T-STATION", "Q7-MATEO", "Q7-DAY", "Q7E-DAY-TWO", "Q7H-FIVE", "Q8-WEEK", "Q8E-THREE", "Q8H-TWO-WEEKS", "Q9-BAGS", "Q9E-BAGS-SMALL", "Q10-ROSA", "Q11-KASSE", "Q11E-KASSE-TWO", "Q12-JUNE", "Q12E-ONE", "Q12H-NOTE", "Q13-CHART", "Q13E-CHART-FOUR", "Q13H-WEEKS", "Q14-BOMBA", "Q15-TYPING", "Q16-AKTE", "Q17-DONE"];
+export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-FLIP-FOOD": EXPECTED_MISSION_STEP_IDS_FLIP, "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
 /** Every known mission step id (closed telemetry vocabulary). */
-export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL];
+export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL, ...EXPECTED_MISSION_STEP_IDS_FLIP];
 
 function normalize(value: string): string {
   return value.toLowerCase().normalize("NFC").replace(/[.,!?;:¡¿"'’]/g, " ").replace(/\s+/g, " ").trim();
@@ -620,7 +648,7 @@ export function checkMissions(raw: unknown, problems: string[], contentVersion =
     problems.push("missions: list required from content version 5");
     return;
   }
-  const expectedIds = contentVersion >= 10 ? EXPECTED_MISSION_IDS_V10 : contentVersion >= 9 ? EXPECTED_MISSION_IDS_V9 : contentVersion >= 8 ? EXPECTED_MISSION_IDS_V8 : contentVersion >= 7 ? EXPECTED_MISSION_IDS_V7 : contentVersion >= 6 ? EXPECTED_MISSION_IDS_V6 : EXPECTED_MISSION_IDS_V5;
+  const expectedIds = contentVersion >= 11 ? EXPECTED_MISSION_IDS_V11 : contentVersion >= 10 ? EXPECTED_MISSION_IDS_V10 : contentVersion >= 9 ? EXPECTED_MISSION_IDS_V9 : contentVersion >= 8 ? EXPECTED_MISSION_IDS_V8 : contentVersion >= 7 ? EXPECTED_MISSION_IDS_V7 : contentVersion >= 6 ? EXPECTED_MISSION_IDS_V6 : EXPECTED_MISSION_IDS_V5;
   const ids = raw.map((m) => (isRecord(m) && typeof m.id === "string" ? m.id : "?"));
   const missing = expectedIds.filter((id) => !ids.includes(id));
   const extra = ids.filter((id) => !expectedIds.includes(id));
@@ -839,8 +867,17 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
         if (d) for (const o of opts) if (isRecord(o) && !o.viable && !/weg|regel|rule|nicht/i.test(String(o.feedback))) problems.push(`${sl}/${String(o.id)}: a non-viable option's feedback must name the rule it breaks`);
         break;
       }
+      case "talk":
+        if (!isRecord(m.quest)) problems.push(`${sl}: a talk step belongs to a quest mission`);
+        break;
       default:
         break;
+    }
+    if (s.picture !== undefined && !(WORKSHOP_PICTURES as readonly string[]).includes(String(s.picture)) && m.presentation === "map") problems.push(`${sl}: unknown picture ${String(s.picture)}`);
+    if (isRecord(s.write) && s.write.task !== undefined) for (const p of checkWritingTaskDef(s.write.task, sl)) problems.push(p);
+    if (isRecord(s.produce) && s.produce.recast !== undefined) {
+      const rc = isRecord(s.produce.recast) ? s.produce.recast : null;
+      if (!rc || !Array.isArray(rc.words) || !rc.words.length || !str(rc.line) || !String(rc.line).includes("{es}") || !str(rc.lineDe)) problems.push(`${sl}: recast needs the glossary and its line with {es}`);
     }
     if ((s.kind === "produce" || s.kind === "recall") && isRecord(s.produce) && s.produce.modelled !== undefined) {
       const kws = (Array.isArray(s.produce.keywords) ? (s.produce.keywords as unknown[]) : []).map((k) => normalize(String(k)));
@@ -916,6 +953,12 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
   if (!rules || !["maxCalcAttempts", "maxQuestionAttempts", "maxProduceAttempts", "maxChoiceAttempts"].every((k) => Number.isInteger(rules[k]) && (rules[k] as number) >= 1)) problems.push(`${label}: rules (attempt bounds) required`);
   const est = isRecord(m.estimatedMinutes) ? m.estimatedMinutes : null;
   if (!est || !num(est.min) || !num(est.max)) problems.push(`${label}: estimatedMinutes required`);
+  if (m.quest !== undefined) {
+    checkQuest(m, problems);
+    // Every number an answer needs is on that question's screen, in every version (BUILD-BRIEF A7).
+    for (const p of checkQuestionNumbers(m as unknown as MissionDef)) problems.push(p);
+    for (const p of listeningNumbersProblems(m as unknown as MissionDef)) problems.push(p);
+  }
 }
 
 /** The counts a floor plan really shows, recomputed from its cells (the content never states them separately). */

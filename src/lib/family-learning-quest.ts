@@ -1,0 +1,349 @@
+// ---------------------------------------------------------------------------
+// The quest frame (Dec 3, 2026; ISLAND-GAME.md section 5; BUILD-BRIEF A). One-time framework, child-agnostic: a mission with a
+// `quest` block is played as an RPG-style quest. Santiago's Visit 12 «Flips Speiseplan» is the first one.
+//
+//   briefing → quest card (name, goal, 3–5 objectives, reward; stays in the quest log) → objectives tick as their steps resolve
+//   (the quest giver says one line, the world changes) → «Quest abgeschlossen!» (ticked objectives, what changed, reward,
+//   chapter bar) → debrief conversation with the host character.
+//
+// Everything here is PURE and derived from the mission run (like Isabel's condition): nothing is stored that the run does not
+// already hold, except the Inselkasse balance, which is written into the learning state when the quest completes.
+//
+//   - characters stay at their own place (`characters[].home`); the quest log says who is waiting where;
+//   - the Inselkasse (Inseltaler) lives in the learning state (`state.island`) and never touches the Family wallet or real coins;
+//   - options are shuffled per visit instance (stable across reloads);
+//   - a reasoning pick counts only with a «Warum?» answer; a right pick without a reason is recorded «ohne Begründung»;
+//   - Rosa stays in Spanish: German or mixed answers are recast in Spanish (reviewed glossary), German only as the last resort;
+//   - the debrief places his wish against the chapter roadmap (now / next chapter / later), never just repeats it.
+// ---------------------------------------------------------------------------
+
+import type { MissionLine } from "./family-learning-mission-spec.ts";
+
+export type QuestObjective = { id: string; label: string; steps: string[]; line: MissionLine; world?: string };
+export type QuestRoadmapItem = { id: string; title: string; words: string[]; chapter?: number; kind?: "quest" };
+export type QuestDef = {
+  id: string;
+  name: string;
+  goal: string;
+  /** The quest giver (says the line when an objective ticks). */
+  giver: string;
+  /** The character who leads the conversations and the debrief. */
+  host: string;
+  briefing: string;
+  complete: string;
+  objectives: QuestObjective[];
+  reward: { taler: number; items: string[]; journal: string; world?: string };
+  chapter: { id: string; title: string; quest: number; quests: number; next: QuestRoadmapItem[]; roadmap: QuestRoadmapItem[] };
+  kasse: { start: number; moments: { step: string; delta: number; label: string }[] };
+  debrief: {
+    summary: string;
+    tricky: string;
+    trickyReply: string;
+    next: string;
+    place: Record<"quest" | "bank" | "trade" | "comic" | "other" | "unsure", string> & Record<string, string>;
+    cliffhanger: { text: string; picture: string; next: string };
+  };
+};
+
+/** A «Warum?» after a reasoning pick, or a whole conversation step (`kind: "talk"`). The app judges the reason by its words. */
+export type ReasonSpec = { character: string; prompt: string; reasons: string[]; nudges: string[]; accepted: string; without: string; maxTries: number };
+
+/** Rosa's recast of German or mixed words (reviewed glossary; output in her language). */
+export type RecastSpec = { words: { de: string[]; es: string }[]; line: string; lineDe: string };
+
+// ---------------------------------------------------------------------------
+// Minimal shapes of the run and the mission this module reads (structural, so the engine's types stay the source).
+// ---------------------------------------------------------------------------
+
+type StepLike = { id: string; kind: string; place: string; character: string | null; required: boolean; title: string };
+type MissionLike = { id: string; steps: StepLike[]; characters: { id: string; name: string; home?: string }[]; map: { places: { id: string; label: string; kind: string; character?: string }[] }; world: { id: string; after: string; label: string; place: string }[]; quest?: QuestDef };
+type StatusMap = Record<string, string>;
+const RESOLVED = new Set(["done", "practiced", "taught", "unresolved", "not-needed"]);
+
+// ---------------------------------------------------------------------------
+// Validation (content check, run by checkMission when a mission has `quest`)
+// ---------------------------------------------------------------------------
+
+const str = (v: unknown) => typeof v === "string" && v.trim().length > 0;
+const rec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export function checkQuest(m: Record<string, unknown>, problems: string[]): void {
+  const label = `mission ${String(m.id)} quest`;
+  const q = rec(m.quest) ? m.quest : null;
+  if (!q) return;
+  const steps = (Array.isArray(m.steps) ? m.steps : []).filter(rec);
+  const stepIds = new Set(steps.map((s) => String(s.id)));
+  const chars = (Array.isArray(m.characters) ? m.characters : []).filter(rec);
+  const charIds = new Set(chars.map((c) => String(c.id)));
+  const places = (rec(m.map) && Array.isArray(m.map.places) ? m.map.places : []).filter(rec);
+  const placeById = new Map(places.map((p) => [String(p.id), p]));
+  const worldIds = new Set((Array.isArray(m.world) ? m.world : []).filter(rec).map((w) => String(w.id)));
+  for (const k of ["id", "name", "goal"]) if (!str(q[k])) problems.push(`${label}: ${k} required`);
+  if (!charIds.has(String(q.giver)) || !charIds.has(String(q.host))) problems.push(`${label}: giver and host must be characters of the mission`);
+  if (!stepIds.has(String(q.briefing)) || !stepIds.has(String(q.complete))) problems.push(`${label}: briefing and complete must name steps`);
+  const brief = steps.find((s) => s.id === q.briefing);
+  if (brief && (brief.kind !== "story" || (Array.isArray(brief.requires) && brief.requires.length))) problems.push(`${label}: the briefing is the first story step (no requirements)`);
+  const done = steps.find((s) => s.id === q.complete);
+  if (done && done.kind !== "outcome") problems.push(`${label}: complete names the outcome step`);
+  const objectives = Array.isArray(q.objectives) ? q.objectives.filter(rec) : [];
+  if (objectives.length < 3 || objectives.length > 5) problems.push(`${label}: 3 to 5 objectives (got ${objectives.length})`);
+  const seen = new Set<string>();
+  for (const o of objectives) {
+    if (!str(o.id) || !str(o.label) || !Array.isArray(o.steps) || !o.steps.length) problems.push(`${label}: objective needs id, label and steps`);
+    for (const s of Array.isArray(o.steps) ? o.steps : []) {
+      if (!stepIds.has(String(s))) problems.push(`${label}/${String(o.id)}: unknown step ${String(s)}`);
+      if (seen.has(String(s))) problems.push(`${label}/${String(o.id)}: step ${String(s)} belongs to two objectives`);
+      seen.add(String(s));
+    }
+    const line = rec(o.line) ? o.line : null;
+    if (!line || !str(line.text) || line.speaker !== q.giver || (line.language !== "de" && !str(line.de))) problems.push(`${label}/${String(o.id)}: one line by the quest giver (with its German translation)`);
+    if (o.world !== undefined && !worldIds.has(String(o.world))) problems.push(`${label}/${String(o.id)}: unknown world change ${String(o.world)}`);
+  }
+  const reward = rec(q.reward) ? q.reward : null;
+  if (!reward || !Number.isInteger(reward.taler) || (reward.taler as number) < 0 || !Array.isArray(reward.items) || !str(reward.journal)) problems.push(`${label}: reward needs taler, items and the journal page`);
+  if (reward?.world !== undefined && !worldIds.has(String(reward.world))) problems.push(`${label}: reward world change unknown`);
+  const ch = rec(q.chapter) ? q.chapter : null;
+  if (!ch || !str(ch.title) || !Number.isInteger(ch.quest) || !Number.isInteger(ch.quests) || (ch.quest as number) < 1 || (ch.quest as number) > (ch.quests as number)) problems.push(`${label}: chapter needs a title and quest n of m`);
+  for (const item of [...(Array.isArray(ch?.next) ? ch!.next : []), ...(Array.isArray(ch?.roadmap) ? ch!.roadmap : [])]) if (!rec(item) || !str(item.id) || !str(item.title) || !Array.isArray(item.words) || !item.words.length) problems.push(`${label}: roadmap item needs id, title and words`);
+  const kasse = rec(q.kasse) ? q.kasse : null;
+  if (!kasse || !Number.isInteger(kasse.start) || !Array.isArray(kasse.moments)) problems.push(`${label}: kasse needs a start balance and its moments`);
+  let balance = kasse && Number.isInteger(kasse.start) ? (kasse.start as number) : 0;
+  for (const mo of Array.isArray(kasse?.moments) ? kasse!.moments : []) {
+    if (!rec(mo) || !stepIds.has(String(mo.step)) || !Number.isInteger(mo.delta) || !str(mo.label)) problems.push(`${label}: malformed kasse moment`);
+    else balance += mo.delta as number;
+    if (balance < 0) problems.push(`${label}: the Inselkasse would go below 0`);
+  }
+  const db = rec(q.debrief) ? q.debrief : null;
+  const place = rec(db?.place) ? db!.place : null;
+  if (!db || !str(db.summary) || !str(db.tricky) || !str(db.next) || !str(db.trickyReply) || !place || !["quest", "other", "unsure"].every((k) => str(place[k]))) problems.push(`${label}: debrief needs summary, tricky, next and placement lines (quest, other, unsure)`);
+  for (const item of Array.isArray(ch?.roadmap) ? ch!.roadmap : []) if (rec(item) && place && !str(place[String(item.id)])) problems.push(`${label}: debrief has no placement line for ${String(item.id)}`);
+  const cl = rec(db?.cliffhanger) ? db!.cliffhanger : null;
+  if (!cl || !str(cl.text) || !str(cl.picture) || !str(cl.next)) problems.push(`${label}: the cliffhanger is spoken with a picture`);
+  // No skip anywhere: no skip wording in any reviewed line of the quest.
+  if (/überspringen|skip/i.test(JSON.stringify(q))) problems.push(`${label}: no skip anywhere in a quest`);
+  // Characters stay at their own place.
+  for (const c of chars) {
+    if (!str(c.home) || !placeById.has(String(c.home))) problems.push(`${label}: character ${String(c.id)} needs its home place`);
+    else if (placeById.get(String(c.home))!.character !== c.id) problems.push(`${label}: place ${String(c.home)} must name ${String(c.id)} as the character standing there`);
+  }
+  for (const s of steps) {
+    if (s.character === null || s.character === undefined) continue;
+    const home = chars.find((c) => c.id === s.character)?.home;
+    if (home && s.place !== home) problems.push(`${label}: step ${String(s.id)} puts ${String(s.character)} at ${String(s.place)}, but ${String(s.character)} stays at ${String(home)}`);
+  }
+  // Reasoning picks need their «Warum?»; conversation steps need the reason words.
+  for (const s of steps) {
+    const why = s.kind === "talk" ? (rec(s.talk) ? s.talk : null) : rec(s.decide) && rec(s.decide.why) ? s.decide.why : null;
+    if (s.kind === "talk" && !why) problems.push(`${label}: talk step ${String(s.id)} needs its talk spec`);
+    if (!why) continue;
+    if (!str(why.prompt) || !Array.isArray(why.reasons) || !why.reasons.length || !Array.isArray(why.nudges) || !str(why.accepted) || !str(why.without) || !Number.isInteger(why.maxTries) || (why.maxTries as number) < 2 || !charIds.has(String(why.character))) problems.push(`${label}: step ${String(s.id)} «Warum?» needs prompt, reason words, nudges, lines, maxTries ≥ 2 and a character`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Derived quest state
+// ---------------------------------------------------------------------------
+
+export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null };
+export type QuestWaiting = { character: string; name: string; place: string; placeLabel: string; task: string };
+export type QuestView = {
+  id: string;
+  name: string;
+  goal: string;
+  giver: { id: string; name: string };
+  host: { id: string; name: string };
+  briefed: boolean;
+  objectives: QuestObjectiveView[];
+  /** Objectives ticked in this order (the newest last) — the UI shows the newest tick once. */
+  ticked: string[];
+  reward: QuestDef["reward"] & { worldLabel: string | null };
+  chapter: { title: string; quest: number; quests: number; done: number };
+  kasse: { balance: number; start: number; history: { label: string; delta: number }[] };
+  waiting: QuestWaiting[];
+  complete: boolean;
+  /** What changed on the island in this quest (world labels already shown). */
+  changes: string[];
+};
+
+export function objectiveDone(o: QuestObjective, status: StatusMap): boolean {
+  return o.steps.every((s) => RESOLVED.has(status[s] ?? "locked"));
+}
+
+/** The balance before this quest: the saved island state, or the quest's start value the first time. */
+export function kasseStart(q: QuestDef, saved: IslandState | null | undefined): number {
+  return saved && Number.isInteger(saved.taler) ? saved.taler : q.kasse.start;
+}
+
+export function questView(def: MissionLike, status: StatusMap, finishedOrder: string[], island: IslandState | null | undefined): QuestView | null {
+  const q = def.quest;
+  if (!q) return null;
+  const nameOf = (id: string) => def.characters.find((c) => c.id === id)?.name ?? id;
+  const objectives = q.objectives.map((o) => ({ id: o.id, label: o.label, done: objectiveDone(o, status), line: o.line, world: o.world ?? null }));
+  // Tick order: by the latest finish among each objective's steps.
+  const lastIndex = (o: QuestObjective) => Math.max(...o.steps.map((s) => finishedOrder.indexOf(s)));
+  const ticked = q.objectives.filter((o) => objectiveDone(o, status)).sort((a, b) => lastIndex(a) - lastIndex(b)).map((o) => o.id);
+  const complete = RESOLVED.has(status[q.complete] ?? "locked") && status[q.complete] !== "not-needed";
+  const start = kasseStart(q, island);
+  const history = q.kasse.moments.filter((m) => RESOLVED.has(status[m.step] ?? "locked")).map((m) => ({ label: m.label, delta: m.delta }));
+  if (complete && q.reward.taler) history.push({ label: `Belohnung: ${q.name}`, delta: q.reward.taler });
+  const balance = start + history.reduce((n, h) => n + h.delta, 0);
+  const waiting: QuestWaiting[] = [];
+  for (const s of def.steps) {
+    if (!(status[s.id] === "available" || status[s.id] === "active")) continue;
+    const place = def.map.places.find((p) => p.id === s.place);
+    const who = s.character ?? place?.character ?? null;
+    if (waiting.some((w) => w.place === s.place)) continue;
+    waiting.push({ character: who ?? "", name: who ? nameOf(who) : "", place: s.place, placeLabel: place?.label ?? s.place, task: s.title });
+  }
+  const worldLabel = q.reward.world ? def.world.find((w) => w.id === q.reward.world)?.label ?? null : null;
+  const changes = def.world.filter((w) => RESOLVED.has(status[w.after] ?? "locked")).map((w) => w.label);
+  return {
+    id: q.id,
+    name: q.name,
+    goal: q.goal,
+    giver: { id: q.giver, name: nameOf(q.giver) },
+    host: { id: q.host, name: nameOf(q.host) },
+    briefed: RESOLVED.has(status[q.briefing] ?? "locked"),
+    objectives,
+    ticked,
+    reward: { ...q.reward, worldLabel },
+    chapter: { title: q.chapter.title, quest: q.chapter.quest, quests: q.chapter.quests, done: complete ? q.chapter.quest : q.chapter.quest - 1 },
+    kasse: { balance, start, history },
+    waiting,
+    complete,
+    changes,
+  };
+}
+
+/** «Herr Baumann wartet am Teich» — one line per waiting place (a place without a character: «Die Tipp-Werkstatt ist offen»). */
+export function waitingLine(w: QuestWaiting): string {
+  const where = w.placeLabel.split(" · ")[0];
+  return w.name ? `${w.name} wartet: ${where}` : `${where} ist offen`;
+}
+
+// ---------------------------------------------------------------------------
+// The Inselkasse (Inseltaler) — the island's own money, kept with the learning state; never the Family wallet.
+// ---------------------------------------------------------------------------
+
+export type IslandLedgerEntry = { quest: string; visit: string; label: string; delta: number; at: string };
+export type IslandState = { taler: number; ledger: IslandLedgerEntry[] };
+
+/** The island state after a completed quest (idempotent: a quest already booked is not booked again). */
+export function bookQuest(island: IslandState | null | undefined, q: QuestDef, visit: string, status: StatusMap, nowIso: string): IslandState {
+  const base: IslandState = island ? { taler: island.taler, ledger: [...island.ledger] } : { taler: q.kasse.start, ledger: [] };
+  if (base.ledger.some((e) => e.quest === q.id)) return base;
+  if (!island) base.ledger.push({ quest: q.id, visit, label: "Inselkasse eröffnet", delta: 0, at: nowIso });
+  for (const m of q.kasse.moments) if (RESOLVED.has(status[m.step] ?? "locked")) base.ledger.push({ quest: q.id, visit, label: m.label, delta: m.delta, at: nowIso });
+  if (q.reward.taler) base.ledger.push({ quest: q.id, visit, label: `Belohnung: ${q.name}`, delta: q.reward.taler, at: nowIso });
+  base.taler = base.ledger.reduce((n, e) => n + e.delta, island ? island.taler - island.ledger.reduce((k, e) => k + e.delta, 0) : q.kasse.start);
+  return base;
+}
+
+// ---------------------------------------------------------------------------
+// Shuffled options (stable per visit instance; never the authored order by default)
+// ---------------------------------------------------------------------------
+
+function hash32(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Fisher–Yates with a seeded generator (mulberry32): the same seed gives the same order (a reload never reshuffles). */
+export function shuffled<T>(items: readonly T[], seed: string): T[] {
+  let a = hash32(seed);
+  const rand = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export const shuffleSeed = (visitStartedAt: string, step: string, question = "") => `${visitStartedAt}|${step}|${question}`;
+
+// ---------------------------------------------------------------------------
+// «Warum?» — the app judges the reason (the character only talks)
+// ---------------------------------------------------------------------------
+
+const norm = (s: string) => s.toLowerCase().normalize("NFC").replace(/ß/g, "ss").replace(/\s+/g, " ").trim();
+const STUCK_RE = /^(ich )?(weiss|weiß) (es )?(nicht|net)\b|^keine ahnung|^k\.?a\.?$|^(einfach|so|darum|weil halt|halt)\.?$|^(hm+|äh+|mmh)\.?$|^(ja|nein|ok|okay)\.?$/i;
+
+/** Does his line give a real reason (one of the reviewed reason words, and not «weiss nicht» / «einfach so»)? */
+export function reasonGiven(text: string, spec: Pick<ReasonSpec, "reasons">): boolean {
+  const t = norm(text);
+  if (!t || STUCK_RE.test(t) || t.split(" ").filter(Boolean).length < 2 && !spec.reasons.some((r) => t === norm(r))) {
+    if (!spec.reasons.some((r) => t.includes(norm(r))) || STUCK_RE.test(t)) return false;
+  }
+  return spec.reasons.some((r) => t.includes(norm(r)));
+}
+
+export type ReasonTurn = { text: string; via: "typed" | "voice"; at: string; given: boolean };
+export type ReasonState = { pick?: string; tries: ReasonTurn[]; status: "open" | "given" | "without" };
+
+/** One reason line: the next state and the character's reviewed line (a nudge, the acceptance, or the line without a reason). */
+export function applyReason(state: ReasonState, spec: ReasonSpec, text: string, via: "typed" | "voice", at: string): { state: ReasonState; line: string; finished: boolean } {
+  if (state.status !== "open") return { state, line: state.status === "given" ? spec.accepted : spec.without, finished: true };
+  const given = reasonGiven(text, spec);
+  const tries = [...state.tries, { text: text.slice(0, 300), via, at, given }];
+  if (given) return { state: { ...state, tries, status: "given" }, line: spec.accepted, finished: true };
+  if (tries.length >= spec.maxTries) return { state: { ...state, tries, status: "without" }, line: spec.without, finished: true };
+  return { state: { ...state, tries }, line: spec.nudges[Math.min(tries.length - 1, spec.nudges.length - 1)], finished: false };
+}
+
+/** How the reasoning pick is stored: with a reason, or «ohne Begründung». */
+export const reasonLabel = (s: ReasonState | null | undefined) => (s?.status === "given" ? "begründet" : s?.status === "without" ? "ohne Begründung" : "offen");
+
+// ---------------------------------------------------------------------------
+// Rosa stays in Spanish: recast German or mixed words (reviewed glossary)
+// ---------------------------------------------------------------------------
+
+/** Rosa's line repeating his German/mixed words in Spanish, or null when his line has none of the glossary words. */
+export function recastLine(text: string, spec: RecastSpec): { line: string; de: string; es: string } | null {
+  const words = norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const found = spec.words.filter((w) => w.de.some((d) => words.includes(norm(d))));
+  if (!found.length) return null;
+  let es = found.map((w) => w.es).join(" ");
+  es = es.replace(/^de /, "");
+  const cap = es.charAt(0).toUpperCase() + es.slice(1);
+  return { line: spec.line.replace("{es}", cap), de: spec.lineDe.replace("{es}", cap), es };
+}
+
+/** German markers in a line that should be Spanish (Rosa's live replies are refused when they switch language). */
+const GERMAN_MARKERS = /\b(und|ist|nicht|das|ich|du|wir|der|die|ein|eine|sehr|gut|ja|danke|bitte|was|wie|schreib|sag)\b/i;
+const SPANISH_MARKERS = /\b(el|la|los|las|es|sí|qué|cómo|necesitan|necesitamos|aquí|gracias|muy|bien|en|español|dime|dímelo|hola|perdón|tienes?|quieres?|claro|vale)\b|[¿¡ñáéíóú]/i;
+export function looksSpanish(text: string): boolean {
+  const quoted = text.replace(/«[^»]*»|"[^"]*"/g, " ");
+  return SPANISH_MARKERS.test(quoted) && !GERMAN_MARKERS.test(quoted);
+}
+
+/** Words a character must never say about itself (one engine runs behind every character; it is never named on screen). */
+export const ENGINE_NAMES = /\b(nokt|assistent|assistant|ki|künstliche intelligenz|chatgpt|openai|sprachmodell|computer|app|programm|roboter)\b/i;
+
+// ---------------------------------------------------------------------------
+// Debrief: place his wish against the chapter roadmap
+// ---------------------------------------------------------------------------
+
+export type WishPlacement = { kind: "quest" | "chapter" | "other" | "unsure"; id: string; title: string | null; line: string };
+
+const UNSURE_RE = /^(ich )?(weiss|weiß) (es )?(noch )?nicht\b|^keine ahnung\b|^(ist mir )?egal\b|^(hm+|äh+|nichts)\.?$/i;
+
+export function placeWish(text: string, q: QuestDef): WishPlacement {
+  const t = norm(text);
+  if (!t || UNSURE_RE.test(t)) return { kind: "unsure", id: "unsure", title: q.chapter.next[0]?.title ?? null, line: q.debrief.place.unsure };
+  for (const item of q.chapter.next) if (item.words.some((w) => t.includes(norm(w)))) return { kind: "quest", id: item.id, title: item.title, line: q.debrief.place.quest };
+  for (const item of q.chapter.roadmap) if (item.words.some((w) => t.includes(norm(w)))) return { kind: "chapter", id: item.id, title: item.title, line: q.debrief.place[item.id] ?? q.debrief.place.other };
+  return { kind: "other", id: "other", title: null, line: q.debrief.place.other };
+}
+
+export type DebriefRecord = { tricky: string | null; next: string | null; placement: WishPlacement | null; at: string; via: { tricky: "typed" | "voice" | null; next: "typed" | "voice" | null } };

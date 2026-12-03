@@ -158,6 +158,7 @@ import cozyPhotoEggtooth from "@/assets/family-learning/cozy/photo-eggtooth.webp
 import cozyPhotoNestlings from "@/assets/family-learning/cozy/photo-nestlings.webp";
 import cozyPhotoPinfeathers from "@/assets/family-learning/cozy/photo-pinfeathers.webp";
 import cozyPhotoRobinNest from "@/assets/family-learning/cozy/photo-robin-nest.webp";
+import { QUEST_PHOTOS, QuestShape } from "./quest-pictures";
 
 const WOOD = "#b8793f";
 const WOOD_DARK = "#7a4a22";
@@ -1285,6 +1286,41 @@ function Shape({ id }: { id: WorkshopPicture }) {
     // Nov 22: a 5-Rappen coin (golden, «5»), drawn like the counters.
     case "coin-five":
       return <g><circle cx={40} cy={40} r={26} fill="#e6c766" stroke="#a8852e" strokeWidth={3} /><circle cx={40} cy={40} r={20} fill="none" stroke="#c9a54a" strokeWidth={1.5} /><text x={40} y={50} textAnchor="middle" fontSize={28} fontWeight={700} fill="#6b5216">5</text></g>;
+    // Dec 3 — Santiago Visit 12 «Flips Speiseplan»: drawn in quest-pictures.tsx; the six photos are rasters (RASTER_PICTURES).
+    case "flip-pond-lettuce":
+    case "flip-pond":
+    case "flip-dive":
+    case "photo-loggerhead-pool":
+    case "photo-loggerhead-jaws":
+    case "photo-green-turtle-seagrass":
+    case "photo-plastic-bags":
+    case "photo-barrel-jellyfish":
+    case "photo-loggerhead-check":
+    case "shell-loggerhead":
+    case "shell-loggerhead-side":
+    case "shell-green":
+    case "place-value-4000":
+    case "scale-4060":
+    case "bowls-7":
+    case "bowls-3":
+    case "shop-bags":
+    case "kasse":
+    case "feed-morning":
+    case "feed-evening":
+    case "feed-night":
+    case "crab-pieces":
+    case "crab-whole":
+    case "crab-cooked":
+    case "leftovers-out":
+    case "leftovers-in":
+    case "leftovers-tomorrow":
+    case "leftovers-bin":
+    case "notebook":
+    case "bowl-more":
+    case "pump-alone":
+    case "krankenakte":
+    case "weight-chart":
+      return <QuestShape id={id} />;
     default: {
       // Exhaustive on purpose: a picture id in WORKSHOP_PICTURES without a drawing no longer compiles. It used to draw nothing.
       const missing: never = id;
@@ -1465,6 +1501,8 @@ const RASTER_PICTURES: Partial<Record<WorkshopPicture, StaticImageData | string>
   "hose-around": cozyHoseAround,
   "bird-food": cozyFoodSeeds,
   "liked-seeds": cozyFoodSeeds,
+  // Dec 3 — Santiago Visit 12: the six photos (credits in QUEST_PHOTO_CREDITS, shown under the photo in the quest scene).
+  ...(QUEST_PHOTOS as Partial<Record<WorkshopPicture, StaticImageData>>),
 };
 const srcOf = (a: StaticImageData | string) => (typeof a === "string" ? a : a.src);
 

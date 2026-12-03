@@ -8,8 +8,9 @@
 // Nov 21, 2026: Isabel content v6 (Visit 6 «Das Küken schlüpft», v7); every earlier line keeps its id, text and voice.
 // Nov 22, 2026: Isabel content v7 (Visit 7 «Wann kann Isa sehen?», v8); same rule.
 // Nov 28, 2026: Isabel content v8 (Visit 8 «Isa bekommt Federn», v9); same rule.
+// Dec 3, 2026: Santiago content v11 (Visit 12 «Flips Speiseplan», v13); every earlier line keeps its id, text and voice.
 import isabelWorkshopV8 from "@/data/family-learning/content/isabel-workshop-v8.json";
-import santiagoExpeditionV10 from "@/data/family-learning/content/santiago-expedition-v10.json";
+import santiagoExpeditionV11 from "@/data/family-learning/content/santiago-expedition-v11.json";
 import { ADAPTIVE_CHESS_COACH_LINES_DE } from "@/data/adaptive-chess-coach/bundle.generated";
 import { withChessLines } from "./family-chess-narration";
 import { asLearningContent } from "./family-learning-content";
@@ -21,7 +22,7 @@ let cached: NarrationLine[] | null = null;
 export function servedNarrationCatalog(): NarrationLine[] {
   if (!cached) {
     const isabel = narrationCatalog(asIsabelContent(isabelWorkshopV8)).map((l) => ({ ...l, child: "isabel" as const }));
-    const santiago = storyCatalog(asLearningContent(santiagoExpeditionV10), "santiago");
+    const santiago = storyCatalog(asLearningContent(santiagoExpeditionV11), "santiago");
     // Nov 18: Ida's new voice starts with Isabel's Visit 5 — lines only the finished visits (and chess) speak keep the previous one.
     cached = pinPreviousVoices(withChessLines([...isabel, ...santiago], ADAPTIVE_CHESS_COACH_LINES_DE), asIsabelContent(isabelWorkshopV8));
   }

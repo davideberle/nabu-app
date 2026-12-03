@@ -65,6 +65,8 @@ import { receiptOrigin, type ReceiptInput, type ReplyOrigin } from "./family-lea
 import type { NoktMode } from "./family-learning-nokt.ts";
 import { buildNoktRequest, checkNoktOutcome, checkNoktReply, NOKT_MAX_CHILD_TURNS, noktEvidence, noktOutcomeClaim, noktPhase, noktSupportFloor, noktTaskContext, parseNoktReplyText, isSentenceText, sameWords, type NoktTurnText } from "./family-learning-nokt-contract.ts";
 import { suggestSpacing } from "./family-learning-writing.ts";
+import { applyReason, bookQuest, questView, recastLine, reasonLabel, shuffled, shuffleSeed, type QuestView, type ReasonSpec, type ReasonState } from "./family-learning-quest.ts";
+import { checkWritingTask, type WritingTaskVerdict } from "./family-learning-writing-task.ts";
 
 // ---------------------------------------------------------------------------
 // State (MissionState.missions — additive)
@@ -194,7 +196,7 @@ export type MissionStepRun = {
   /** Per question: resolved and how. */
   questions: Record<string, { status: "open" | "correct" | "given"; evidence: EvidenceCategory | null; /** Nov 22 (Visit 7): her ordering BEFORE the explanation («Ich weiss es»): right or not; absent = not tried. */ prior?: boolean }>;
   /** Calc/choice/produce phase shown to the child. */
-  phase: "answer" | "clarified" | "represented" | "taught" | "repair" | "ask-meaning" | "exhausted" | "finished";
+  phase: "answer" | "clarified" | "represented" | "taught" | "repair" | "ask-meaning" | "exhausted" | "finished" | "why";
   /** Ambiguous repair: the candidate words the child may choose between. */
   pendingMeaning?: { given: string; options: { word: string; meaningDe: string }[] } | null;
   /** The reviewed repair line shown (help), kept for the view. */
@@ -217,6 +219,12 @@ export type MissionStepRun = {
   tutorTurns?: MissionTutorTurn[];
   /** Isabel's workshop (`craft`): what she tapped as found at home — her own report, not verified by the app. */
   found?: string[];
+  /** Quest frame (Dec 3): the «Warum?» after a reasoning pick, or a talk step — his lines and the character's reviewed answers. */
+  reason?: ReasonState & { lines: string[] };
+  /** Quest frame: the writing check against the task — every version, its verdict, when the model was shown, the spelling round. */
+  task?: { rounds: { text: string; at: string; verdict: WritingTaskVerdict; mechanics: WritingMechanic[] }[]; modelAt: string | null; spellingAsked: boolean };
+  /** Quest frame: Rosa's Spanish recast of his German/mixed words (her reviewed line; supplies the Spanish words). */
+  recast?: { line: string; de: string; at: string } | null;
 };
 
 export type MissionTutorTurn = {
@@ -400,6 +408,8 @@ export type MissionAction =
   | { a: "tutor-reply"; step: string; turnId: string; reply: string; noReply?: "attempts_exhausted" | "usage_limit" | "busy" | "bad_request" | "unreachable" | "unavailable" | "timeout" }
   /** Content v6 (N7-06): the tutor's structured result — accepted only when bound, fresh and verified (origin from the server, never the client). */
   | { a: "tutor-outcome"; step: string; outcome: unknown }
+  /** Quest frame (Dec 3): his reason after a reasoning pick («Warum?») or his line in a talk step (typed or spoken). */
+  | { a: "reason"; step: string; text: string; via: "typed" | "voice" }
   | { a: "finish" };
 
 export type MissionEnv = {
@@ -1148,6 +1158,60 @@ function finishQuestionStep(state: MissionState, run: MissionRun, def: MissionDe
   finishStep(state, run, def, step, r, evs.some((e) => e === "answer_exposed") ? "taught" : "done", outcome, env);
 }
 
+/**
+ * Quest frame (Dec 3, BUILD-BRIEF A5): the writing check against the TASK. Each version is checked in a fixed order — the
+ * number of sentences, full sentences, every part of the question — and the character asks for exactly the first thing
+ * missing. Only when the task is met does the spelling review come (one reviewed mechanical tip, one more version). After
+ * `modelAfter` versions the model text is shown (recorded help, answer exposure); his own version written after it is
+ * recorded «mit Hilfe». Nothing completes before the bar is met.
+ */
+function writeAgainstTask(state: MissionState, run: MissionRun, def: MissionDef, step: MissionStep, r: MissionStepRun, raw: string, env: MissionEnv, records: Records): Record<string, unknown> {
+  const w = step.write!;
+  const task = w.task!;
+  if (r.status !== "active") throw new MissionOpError("not-allowed", "the sentences are written");
+  const text = raw.replace(/\r/g, "").replace(/\n+/g, " ").slice(0, 400);
+  if (!text.trim() || !/\p{L}/u.test(text)) throw new MissionOpError("invalid", "write your sentences");
+  const t = (r.task = r.task ?? { rounds: [], modelAt: null, spellingAsked: false });
+  const verdict = checkWritingTask(text, task);
+  const mech = verdict.ok ? mechanicsFound(step, text, env.content) : [];
+  t.rounds.push({ text, at: env.nowIso, verdict, mechanics: mech });
+  const first = t.rounds.length === 1;
+  const withHelp = !!t.modelAt;
+  const evidence: EvidenceCategory = !verdict.ok ? "incorrect" : first && !mech.length ? "independent" : "supported";
+  const attempt: MissionAttempt = { no: r.attempts.length + 1, at: env.nowIso, raw: text, correct: verdict.ok, evidence, support: [...(t.rounds.length > 1 ? ["task-ask"] : []), ...(withHelp ? ["answer-shown"] : [])], modality: "typed", kind: "answer" };
+  r.attempts.push(attempt);
+  attemptRow(records, env, def, step, attempt, "de");
+  records.samples.push({ id: env.newId(), visitId: env.visit, taskId: taskId(def, step), kind: "writing_transfer" as const, language: "de", modality: "typed", text, metrics: { mission: def.id, step: step.id, round: t.rounds.length, task: verdict.ok ? "met" : verdict.missing, part: verdict.ok ? null : verdict.part ?? null, sentences: verdict.sentences.length, mechanics: mech, withHelp, meaningJudged: false }, at: env.nowIso });
+  if (!r.writing) r.writing = { original: text, at: env.nowIso, assessable: true, flags: [], correction: null, revision: null, kept: false };
+  else r.writing.revision = { text, at: env.nowIso, outcome: verdict.ok ? "met" : verdict.missing };
+  if (verdict.ok) {
+    // The task is met. Spelling comes now: one reviewed tip, one more version — then the step ends either way.
+    if (mech.length && !t.spellingAsked) {
+      t.spellingAsked = true;
+      const rule = mech[0];
+      const line = rule === "spacing" ? "Schau dir die Abstände zwischen den Wörtern noch einmal an." : w.mechanicsLines?.[rule] ?? "";
+      r.writing.correction = { index: -1, marked: text, rule, line };
+      r.support.push({ kind: `${rule}-correction`, at: env.nowIso });
+      support(records, env, def, step, `${rule}-correction`, { rule });
+      r.phase = "clarified";
+      return { task: "met", spelling: rule, line };
+    }
+    r.writing.correction = null;
+    run.facts[`${step.id}:writing`] = { value: text, label: withHelp ? "mit Hilfe geschrieben" : "selbst geschrieben", source: withHelp ? "supported" : "answered", at: env.nowIso };
+    finishStep(state, run, def, step, r, "done", withHelp ? "supported" : t.rounds.length === 1 ? "independent" : "supported", env);
+    return { task: "met", withHelp };
+  }
+  r.phase = "clarified";
+  if (!t.modelAt && t.rounds.filter((x) => !x.verdict.ok).length >= task.modelAfter) {
+    t.modelAt = env.nowIso;
+    r.support.push({ kind: "answer-shown", at: env.nowIso, detail: "model-text" });
+    support(records, env, def, step, "answer-shown", { model: task.model });
+    records.exposures.push({ taskId: taskId(def, step), taskVersion: step.version, kind: "answer_revealed", source: "mission-writing-model", at: env.nowIso });
+    return { task: verdict.missing, ask: verdict.ask, model: task.model };
+  }
+  return { task: verdict.missing, part: verdict.part ?? null, ask: verdict.ask };
+}
+
 export function applyMissionAction(state: MissionState, action: MissionAction, env: MissionEnv): Out {
   const def = missionDefFor(env.content, env.visit);
   if (!def) throw new MissionOpError("not-available", "this visit has no mission");
@@ -1453,6 +1517,18 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
         r.pendingMeaning = { given: analysis.given, options: analysis.options };
       } else if (analysis.kind === "distractor" && analysis.corrections.length) {
         r.repairLine = null;
+      }
+      // Quest frame: the character stays in her language. His German or mixed words are recast in Spanish (reviewed glossary);
+      // the Spanish words are supplied from now on (recorded help), so a later right answer is supported, never fresh recall.
+      r.recast = null;
+      if (p.recast && r.status === "active") {
+        const rc = recastLine(raw, p.recast);
+        if (rc) {
+          r.recast = { line: rc.line, de: rc.de, at: env.nowIso };
+          r.support.push({ kind: "recast", at: env.nowIso, detail: rc.es });
+          support(records, env, def, step, "recast", { given: raw, es: rc.es, line: rc.line });
+          for (const w of rc.es.split(" ")) if (w && !["de"].includes(w) && !run.shownWords.includes(stripAccents(normalizeAnswer(w)))) run.shownWords.push(stripAccents(normalizeAnswer(w)));
+        }
       }
       const substantive = r.attempts.filter((a) => a.kind === "answer" && a.correct !== true).length;
       if (r.status === "active" && substantive >= def.rules.maxProduceAttempts && r.phase !== "ask-meaning") {
@@ -1785,14 +1861,55 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       if (option.viable) {
         run.facts[`${step.id}:choice`] = { value: option.id, label: ownName ?? option.label, source: "answered", at: env.nowIso };
         if (step.decide.storyKey) state.story = { ...(state.story ?? {}), [step.decide.storyKey]: { value: ownName ?? option.word ?? option.label, optionId: option.id, kind: ownName ? "own" : "preset", visit: env.visit, at: env.nowIso } };
-        finishStep(state, run, def, step, r, "done", evidence, env);
+        // Quest frame: a reasoning pick counts only with its «Warum?» — the step stays open until he gives a reason (or the tries end).
+        if (step.decide.why) {
+          r.phase = "why";
+          r.reason = { pick: option.id, tries: [], status: "open", lines: [step.decide.why.prompt] };
+        } else finishStep(state, run, def, step, r, "done", evidence, env);
       } else r.phase = "clarified";
-      result = { viable: option.viable === true, option: option.id };
+      result = { viable: option.viable === true, option: option.id, ...(option.viable && step.decide.why ? { why: step.decide.why.prompt } : {}) };
+      break;
+    }
+    case "reason": {
+      const { step, r } = requireActive(run, def, action.step);
+      const spec: ReasonSpec | undefined = step.kind === "talk" ? step.talk : step.decide?.why;
+      if (!spec) throw new MissionOpError("invalid", "no reason is asked here");
+      if (r.status !== "active") throw new MissionOpError("not-allowed", "the step is finished");
+      if (step.kind !== "talk" && r.phase !== "why") throw new MissionOpError("not-allowed", "pick first");
+      const text = String(action.text ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+      if (!text) throw new MissionOpError("invalid", "say or write your reason");
+      const via = action.via === "voice" ? "voice" : "typed";
+      const before = r.reason ?? { tries: [], status: "open" as const, lines: [spec.prompt] };
+      const out = applyReason(before, spec, text, via, env.nowIso);
+      r.reason = { ...out.state, lines: [...before.lines, out.line] };
+      const objective = step.kind === "talk" ? step.objective : `${step.objective}-reason`;
+      const tryNo = out.state.tries.length;
+      const given = out.state.tries[tryNo - 1].given;
+      const attempt: MissionAttempt = { no: r.attempts.length + 1, at: env.nowIso, raw: text, correct: given, evidence: given ? (tryNo === 1 ? "independent" : "supported") : "incorrect", support: tryNo > 1 ? ["nudge"] : [], modality: "typed", kind: "answer", questionId: "reason" };
+      r.attempts.push(attempt);
+      attemptRow(records, env, def, step, attempt, "de", objective);
+      records.samples.push({ id: env.newId(), visitId: env.visit, taskId: taskId(def, step, "reason"), kind: "reasoning_turn" as const, language: "de", modality: via === "voice" ? "voice" : "typed", text, metrics: { mission: def.id, step: step.id, given, try: tryNo, line: out.line, judgedBy: "app-reason-words" }, at: env.nowIso });
+      if (out.finished) {
+        const label = reasonLabel(out.state);
+        run.facts[`${step.id}:reason`] = { value: out.state.status, label: label === "begründet" ? `begründet: ${text}` : label, source: "answered", at: env.nowIso };
+        if (step.kind === "talk") {
+          finishStep(state, run, def, step, r, out.state.status === "given" ? "done" : "practiced", out.state.status === "given" ? (tryNo === 1 ? "independent" : "supported") : "practiced", env);
+        } else {
+          // The pick itself: independent only when it was the first pick AND he gave the reason himself (BUILD-BRIEF A6).
+          const firstPick = r.attempts.filter((a) => a.choice).length === 1;
+          finishStep(state, run, def, step, r, "done", out.state.status === "given" && firstPick ? (tryNo === 1 ? "independent" : "supported") : "supported", env);
+        }
+      }
+      result = { given, line: out.line, finished: out.finished, status: out.state.status };
       break;
     }
     case "write": {
       const { step, r } = requireActive(run, def, action.step);
       if (step.kind !== "write" || !step.write) throw new MissionOpError("invalid", "not a writing step");
+      if (step.write.task) {
+        result = writeAgainstTask(state, run, def, step, r, String(action.text ?? ""), env, records);
+        break;
+      }
       if (r.status !== "active" || r.writing) throw new MissionOpError("not-allowed", "the sentence is written");
       const text = String(action.text ?? "").replace(/\r/g, "").replace(/\n+/g, " ").slice(0, 300);
       if (!text.trim() || !/\p{L}/u.test(text)) throw new MissionOpError("invalid", "write a sentence");
@@ -2113,10 +2230,12 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
         const { bauch, waerme, schutz } = missionCondition(def, run);
         state.story = { ...state.story, chickCondition: { bauch, waerme, schutz } };
       }
+      // Quest frame: the Inselkasse is booked into his learning state (never the Family wallet).
+      if (def.quest) state.island = bookQuest(state.island, def.quest, env.visit, st, env.nowIso);
       run.finishedAt = env.nowIso;
       run.active = null;
       finished = true;
-      result = { finished: def.id };
+      result = { finished: def.id, ...(def.quest ? { taler: state.island?.taler ?? null } : {}) };
       break;
     }
   }
@@ -2227,6 +2346,16 @@ export type MissionActiveView = {
   listen: { language: string; plays: number; completedPlays: number; failures: number; script: string | null; transcriptShown: boolean; translation: string | null; translationShown: boolean; noPictures?: boolean; /** Nov 22 (Visit 7): «Ich weiss es» / «Zeig es mir» and its reviewed lines; `claimed` = she chose «Ich weiss es». */ priorKnowledge?: { know: string; show: string; right: string; wrong: string; order: string; claimed: boolean }; /** Nov 22: the word was said in the intro; answering needs no play. */ optional?: boolean } | null;
   questions: { id: string; prompt: string; kind: "pick" | "number" | "order" | "multi" | "spell"; options: string[] | null; status: "open" | "correct" | "given"; tries: number; hint: string | null; shownAnswer: string | null; lastWrong: string | null; picture?: string | null; pictures?: Record<string, string> | null; /** Nov 21: the right option once the question is resolved (her answer or the shown one) — never before. */ resolved?: string | null; /** Nov 22 (`order`): the right order once taught or resolved; the first picture Ida shows after a miss. */ order?: string[] | null; firstShown?: string | null; /** Nov 22 (`spell`): the letter tiles, only after the recorded help. */ tiles?: string[] | null; /** Nov 22: her ordering before the explanation (right / not right / not tried). */ prior?: boolean | null }[];
   calc: { prompt: string; fields: { key: string; label: string; correct: boolean | null; last: number | null }[]; clarification: string | null; representation: { text: string; total: number; perGroup: number; unit: string } | null; teach: string | null; tries: number } | null;
+  /** Quest frame: the «Warum?» after a reasoning pick or a talk step — the character's lines and his own, in order. */
+  reason?: { character: string; prompt: string; open: boolean; status: ReasonState["status"]; turns: { who: "character" | "child"; text: string; via?: "typed" | "voice" }[] } | null;
+  /** Quest frame: the writing check against the task — what the character asks for now, the model text after the tries. */
+  task?: { sentences: number; ask: string | null; versions: number; model: string | null; spelling: string | null; met: boolean; withHelp: boolean; last: string | null } | null;
+  /** Quest frame: Rosa's Spanish recast of his German/mixed words. */
+  recast?: { line: string; de: string } | null;
+  /** Quest frame: facts are on the question screen from the start (every number an answer needs is visible). */
+  factsUpFront?: boolean;
+  /** Quest frame: the step's picture (drawn or photo) for map missions. */
+  questPicture?: string | null;
   choice: { prompt: string; options: { id: string; label: string }[]; picked: { id: string; feedback: string; best: boolean }[]; teach: string | null } | null;
   produce: { language: string; frame: string; instruction: string; wordBank: string[] | null; bankLocked: boolean; feedback: string | null; repairLine: string | null; askMeaning: { given: string; options: { word: string; meaningDe: string }[] } | null; shownSentence: string | null; tries: number; maxTries: number; lastResponse: string | null; practiceFeedback?: string | null; practiceLeft?: number } | null;
   typing: TypingBlockView | null;
@@ -2375,6 +2504,8 @@ export type MissionView = {
   canFinish: boolean;
   finished: boolean;
   estimatedMinutes: { min: number; max: number };
+  /** Quest frame (Dec 3): the quest log (objectives, who waits where, the Inselkasse, the chapter bar). */
+  quest?: QuestView | null;
 };
 
 function lineView(step: MissionStep, r: MissionStepRun | undefined, lines: MissionStep["intro"], offset: number) {
@@ -2401,7 +2532,7 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
     const qs = r.questions[q.id];
     const tries = r.attempts.filter((a) => a.questionId === q.id);
     const last = tries[tries.length - 1];
-    return { id: q.id, prompt: q.prompt, kind: q.kind, options: q.options ?? null, status: qs?.status ?? "open", tries: tries.length, hint: qs?.status === "open" && last && last.correct === false ? q.retryHint : null, shownAnswer: qs?.status === "given" ? q.answer : null, lastWrong: last && last.correct === false ? last.raw : null, ...(q.picture || q.pictures ? { picture: q.picture ?? null, pictures: q.pictures ?? null } : {}), ...((step.book || q.kind === "multi") && qs && qs.status !== "open" ? { resolved: q.answer } : {}),
+    return { id: q.id, prompt: q.prompt, kind: q.kind, options: q.options ? questOrder(def, run, step.id, q.id, q.options) : null, status: qs?.status ?? "open", tries: tries.length, hint: qs?.status === "open" && last && last.correct === false ? q.retryHint : null, shownAnswer: qs?.status === "given" ? q.answer : null, lastWrong: last && last.correct === false ? last.raw : null, ...(q.picture || q.pictures ? { picture: q.picture ?? null, pictures: q.pictures ?? null } : {}), ...((step.book || q.kind === "multi") && qs && qs.status !== "open" ? { resolved: q.answer } : {}),
       // Nov 22 (Isabel Visit 7): the new answer kinds. The right order only once it was taught (the explanation played) or the
       // question is resolved; the first picture after a miss; the letter tiles only after the recorded help; her ordering before.
       ...(q.kind === "order" ? { order: r.plays > 0 || (qs && qs.status !== "open") ? q.answer.split("|") : null, firstShown: qs?.status === "open" && tries.length > 0 ? q.answer.split("|")[0] : null } : {}),
@@ -2423,7 +2554,7 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
   const choice = step.choice
     ? {
         prompt: step.choice.prompt,
-        options: step.choice.options.map((o) => ({ id: o.id, label: o.label })),
+        options: questOrder(def, run, step.id, "choice", step.choice.options.map((o) => ({ id: o.id, label: o.label }))),
         picked: r.attempts.map((a) => step.choice!.options.find((o) => o.id === a.choice)!).filter(Boolean).map((o) => ({ id: o.id, feedback: o.feedback, best: o.best })),
         teach: has("direct-teaching") ? step.choice.teach : null,
       }
@@ -2460,14 +2591,43 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
     ...(step.home ? { home: step.home.text } : {}),
     ...(step.warmup ? { warmup: true } : {}),
     write: step.write ? writeView(step, r) : null,
-    ...(step.decide ? { decide: decideView(step.decide, r) } : {}),
+    ...(step.decide ? { decide: def.quest ? { ...decideView(step.decide, r), options: questOrder(def, run, step.id, "decide", decideView(step.decide, r).options) } : decideView(step.decide, r) } : {}),
     ...(step.grid || step.fromChoice ? { grid: step.fromChoice ? chosenGrid(def, run, step.fromChoice) : step.grid ?? null } : {}),
     diagram: step.diagram ?? null,
     shipments: step.shipments ?? null,
     ending: step.kind === "outcome" && def.presentation === "scene" ? sceneEnding(def, run) : step.kind === "outcome" && def.presentation === "workshop" ? (def.narration ? narratedWorkshopEnding(def, run) : workshopEnding(def, run)) : null,
     ...(def.presentation === "workshop" ? workshopActive(def, run, step, r, state?.story) : {}),
     tutor: { available: !!tutorAvailable, offerPart: Object.entries(r.parts ?? {}).find(([, x]) => x.offer === "shown")?.[0] ?? null },
+    ...(def.quest ? questActive(def, run, step, r) : {}),
   };
+}
+
+/** Quest frame: the view parts of the active step (reason talk, task writing, recast, shuffled options, picture). */
+function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: MissionStepRun): Partial<MissionActiveView> {
+  const out: Partial<MissionActiveView> = { factsUpFront: true, questPicture: step.picture ?? null };
+  const spec = step.kind === "talk" ? step.talk : step.decide?.why;
+  if (spec && (step.kind === "talk" || r.reason)) {
+    const turns: NonNullable<MissionActiveView["reason"]>["turns"] = [{ who: "character", text: spec.prompt }];
+    const lines = r.reason?.lines ?? [spec.prompt];
+    (r.reason?.tries ?? []).forEach((t, i) => {
+      turns.push({ who: "child", text: t.text, via: t.via });
+      if (lines[i + 1]) turns.push({ who: "character", text: lines[i + 1] });
+    });
+    out.reason = { character: spec.character, prompt: spec.prompt, open: r.status === "active" && (r.reason?.status ?? "open") === "open", status: r.reason?.status ?? "open", turns };
+  }
+  if (step.write?.task) {
+    const t = r.task;
+    const last = t?.rounds[t.rounds.length - 1] ?? null;
+    const met = r.status !== "active";
+    out.task = { sentences: step.write.task.sentences, ask: last && !last.verdict.ok ? last.verdict.ask : null, versions: t?.rounds.length ?? 0, model: t?.modelAt ? step.write.task.model : null, spelling: r.status === "active" && last?.verdict.ok ? r.writing?.correction?.line ?? null : null, met, withHelp: met && !!t?.modelAt, last: last?.text ?? null };
+  }
+  if (r.recast) out.recast = { line: r.recast.line, de: r.recast.de };
+  return out;
+}
+
+/** Quest frame (BUILD-BRIEF A6): every pick is shown in a shuffled order, stable for this visit (a reload never reshuffles). */
+export function questOrder<T>(def: MissionDef, run: MissionRun, step: string, question: string, items: readonly T[]): T[] {
+  return def.quest ? shuffled(items, shuffleSeed(run.startedAt, step, question)) : [...items];
 }
 
 function solveView(def: MissionDef, step: MissionStep, r: MissionStepRun, tutorAvailable = false): SolveView {
@@ -2887,7 +3047,21 @@ export function buildMissionView(state: MissionState, content: LearningContent, 
     canFinish: !finishBlocked && !run.finishedAt,
     finished: !!run.finishedAt,
     estimatedMinutes: def.estimatedMinutes,
+    ...(def.quest ? { quest: questView(def, st, finishOrder(run), run.finishedAt ? preQuestIsland(state, def) : state.island) } : {}),
   };
+}
+
+/** The steps in the order they finished (for the order in which the quest objectives ticked). */
+function finishOrder(run: MissionRun): string[] {
+  return Object.entries(run.steps).filter(([, r]) => r.finishedAt).sort((a, b) => (a[1].finishedAt! < b[1].finishedAt! ? -1 : a[1].finishedAt! > b[1].finishedAt! ? 1 : 0)).map(([id]) => id);
+}
+
+/** After the quest is booked, the quest view still counts from the balance before it (the booking is in the island ledger). */
+function preQuestIsland(state: MissionState, def: MissionDef): MissionState["island"] {
+  const isl = state.island;
+  if (!isl || !def.quest) return isl;
+  const booked = isl.ledger.filter((e) => e.quest === def.quest!.id).reduce((n, e) => n + e.delta, 0);
+  return { taler: isl.taler - booked, ledger: isl.ledger.filter((e) => e.quest !== def.quest!.id) };
 }
 
 // ---------------------------------------------------------------------------

@@ -51,7 +51,7 @@ export function numbersIn(text: string): number[] {
   return out;
 }
 
-/** A tiny arithmetic evaluator for `calc` (numbers, + − - × x * · : / and parentheses). Throws on anything else. */
+/** A tiny arithmetic evaluator for `calc` (numbers, + − - × x * · : / , parentheses and «aufrunden(…)» = round up to a whole). Throws on anything else. */
 export function evaluateCalc(expr: string): { value: number; literals: number[] } {
   const literals: number[] = [];
   const src = expr.replace(/[×x*·]/g, "*").replace(/[:÷]/g, "/").replace(/−/g, "-");
@@ -69,6 +69,10 @@ export function evaluateCalc(expr: string): { value: number; literals: number[] 
   };
   const parseFactor = (): number => {
     skip();
+    if (src.startsWith("aufrunden(", i)) {
+      i += "aufrunden".length;
+      return Math.ceil(parseFactor() - 1e-9);
+    }
     if (peek() === "(") {
       i += 1;
       const v = parseSum();
@@ -137,7 +141,7 @@ export type QuestionScreen = {
 };
 
 /** Quest content parts carry `calc` (and may list `known` numbers he is not expected to find on the screen). */
-type QuestPart = MissionPart & { calc?: string; known?: number[] };
+type QuestPart = MissionPart & { calc?: string | null; known?: number[]; counted?: string };
 
 /** The question screens of a mission's solve steps, as they look before the first attempt. */
 export function questionScreens(mission: MissionDef): QuestionScreen[] {
@@ -151,7 +155,9 @@ export function questionScreens(mission: MissionDef): QuestionScreen[] {
       const part = raw as QuestPart;
       let needed: number[] = [];
       let source: QuestionScreen["source"] = "none";
-      if (part.calc) {
+      if (part.counted) {
+        // Counted on the picture: nothing to read off the screen.
+      } else if (part.calc) {
         needed = evaluateCalc(part.calc).literals;
         source = "calc";
       } else {
@@ -181,7 +187,7 @@ export function checkQuestionNumbers(mission: MissionDef): string[] {
         } catch (error) {
           problems.push(`${mission.id}/${step.id}/${part.id}: ${(error as Error).message}`);
         }
-      } else if (quest) problems.push(`${mission.id}/${step.id}/${part.id}: a quest question needs «calc» (the numbers its answer uses)`);
+      } else if (quest && !part.counted) problems.push(`${mission.id}/${step.id}/${part.id}: a quest question needs «calc» (the numbers its answer uses)`);
     }
   }
   for (const screen of questionScreens(mission)) {
