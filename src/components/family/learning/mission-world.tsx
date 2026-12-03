@@ -779,7 +779,7 @@ function SceneBanner({ mission, active, line, saying, onReplay, onBack }: { miss
         {speaker ? <p className="text-sm font-bold uppercase tracking-wide" style={{ color: "#3d5a2a" }}>{speaker}</p> : null}
         {line ? <p className="text-xl leading-snug sm:text-2xl" lang={line.language} data-testid="scene-line" data-language={line.language} data-fold="question">{line.text}</p> : null}
         {required > 0 ? (
-          <div className="flex items-center gap-1.5 pt-1" aria-hidden data-testid="scene-dots">
+          <div className="flex flex-wrap items-center gap-1.5 pt-1" aria-hidden data-testid="scene-dots">
             {Array.from({ length: required }, (_, i) => (
               <span key={i} className={i === resolved ? "h-3 w-7 rounded-full" : "h-3 w-3 rounded-full"} style={{ background: i < resolved ? "#6f8f5a" : i === resolved ? "#e0a020" : "#dcd3c2" }} />
             ))}
