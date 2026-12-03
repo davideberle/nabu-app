@@ -19,6 +19,10 @@ const SILENT = opt("--standin", "/tmp/v12b/silence.wav");
 // Only for the `character` point: the server was given an https bridge URL (as the app requires); the browser's calls to it are
 // answered by the loopback character stub (scripts/visit12-character-stub-bridge.mjs). Never the real bridge.
 const BRIDGE = opt("--bridge", null);
+// Dec 3 (iPad check): --viewport 1180x820 --touch --prefix ipad-landscape- → iPad-sized touch context; every press is a tap.
+const [VW, VH] = opt("--viewport", "1440x900").split("x").map(Number);
+const TOUCH = args.includes("--touch");
+const PREFIX = opt("--prefix", "");
 const BRIDGE_PUBLIC = opt("--bridge-public", "https://nokt-bridge.invalid:8787");
 if (BRIDGE && !/^http:\/\/127\.0\.0\.1:\d+$/.test(BRIDGE)) throw new Error("loopback stub bridge only");
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) throw new Error("loopback only");
@@ -42,7 +46,7 @@ const external = [];
 const pageErrors = [];
 const deviceVoice = [];
 async function newPage() {
-  const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "de-CH", timezoneId: "Europe/Zurich" });
+  const c = await browser.newContext({ viewport: { width: VW, height: VH }, ...(TOUCH ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" } : {}), locale: "de-CH", timezoneId: "Europe/Zurich" });
   await c.addInitScript(() => {
     globalThis.__speech = [];
     const s = globalThis.speechSynthesis;
@@ -65,7 +69,22 @@ async function newPage() {
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   return { c, page };
 }
-const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`) });
+const shot = async (page, name, fullPage = false) => {
+  // Nothing may stick out sideways (cut off on a tablet): the page is never wider than the viewport.
+  const over = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: window.innerWidth, wide: [...document.querySelectorAll("[data-testid]")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1); }).map((e) => e.dataset.testid).slice(0, 8) }));
+  check(`${name}.no-sideways-overflow`, over.doc <= over.vw && over.wide.length === 0, over);
+  // The scene line is readable: no button lies on it and it gets at least half of the banner's width.
+  const banner = await page.evaluate(() => {
+    const line = document.querySelector("[data-testid='scene-line']"), fig = document.querySelector("[data-testid='scene-banner']");
+    if (!line || !fig) return null;
+    const l = line.getBoundingClientRect(), f = fig.getBoundingClientRect();
+    const hits = ["scene-line-replay", "scene-back", "scene-portrait"].filter((id) => { const e = fig.querySelector(`[data-testid='${id}']`); if (!e) return false; const r = e.getBoundingClientRect(); return r.left < l.right && r.right > l.left && r.top < l.bottom && r.bottom > l.top; });
+    return { lineWidth: Math.round(l.width), bannerWidth: Math.round(f.width), hits };
+  });
+  if (banner) check(`${name}.scene-line-readable`, banner.hits.length === 0 && banner.lineWidth >= banner.bannerWidth / 2, banner);
+  return page.screenshot({ path: path.join(OUT, `${PREFIX}${name}.png`), fullPage });
+};
+const press = (loc) => (TOUCH ? loc.tap() : loc.click());
 const sel = (page, s) => page.locator(s);
 const saved = (page) => page.waitForResponse((r) => r.url().includes("/api/family/learning/") && r.request().method() !== "GET", { timeout: 20000 });
 const open = async (page) => {
@@ -91,10 +110,10 @@ const points = {
     const t = await sel(page, "[data-testid='quest-card']").innerText();
     check("card.name-goal-objectives-reward", /Flips Speiseplan/.test(t) && /Flip frisst wieder und nimmt zu/.test(t) && /10 Inseltaler/.test(t), t.slice(0, 400));
     await shot(page, "02-quest-card");
-    await sel(page, "[data-testid='quest-accept']").click();
+    await press(sel(page, "[data-testid='quest-accept']"));
     await settle(600);
     check("card.log-after-accept", await sel(page, "[data-testid='quest-log-card']").count(), await testids(page));
-    await page.screenshot({ path: path.join(OUT, "02b-quest-log-on-map.png"), fullPage: true });
+    await shot(page, "02b-quest-log-on-map", true);
     await c.close();
   },
   async tick() {
@@ -103,11 +122,11 @@ const points = {
     await page.waitForSelector("[data-testid='part-input']", { timeout: 20000 });
     await sel(page, "[data-testid='part-input']").fill("4");
     const d = saved(page);
-    await sel(page, "[data-testid='part-check']").click();
+    await press(sel(page, "[data-testid='part-check']"));
     await d;
     await settle(800);
     await enabled(page, "[data-testid='scene-continue']", 40000);
-    await sel(page, "[data-testid='scene-continue']").click();
+    await press(sel(page, "[data-testid='scene-continue']"));
     await page.waitForSelector("[data-testid='objective-toast']", { timeout: 20000 });
     await settle(500);
     const t = await sel(page, "[data-testid='objective-toast']").innerText();
@@ -120,7 +139,7 @@ const points = {
     await open(page);
     if (await sel(page, "[data-testid='objective-toast']").count()) {
       await enabled(page, "[data-testid='objective-continue']", 40000);
-      await sel(page, "[data-testid='objective-continue']").click();
+      await press(sel(page, "[data-testid='objective-continue']"));
       await settle(600);
     }
     await page.waitForSelector("[data-testid='quest-objectives']", { timeout: 20000 });
@@ -132,7 +151,7 @@ const points = {
     check("map.no-step-count", !/von \d+ erledigt/.test(panel) && !/^Auftrag:/m.test(panel), panel.slice(0, 400));
     check("map.side-tasks-below-objectives", await page.evaluate(() => { const side = document.querySelector("[data-testid='quest-side']"); const first = document.querySelector("[data-testid='objective-O1-WHO']"); return !!side && !!first && !!(first.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING); }));
     check("map.current-objective-steps", (await sel(page, "[data-testid='objective-steps-O2-FOOD'] [data-testid^='go-']").count()) > 0 && (await sel(page, "[data-testid='objective-O3-DAY'] [data-testid^='go-']").count()) === 0);
-    await page.screenshot({ path: path.join(OUT, "02c-objectives-panel.png"), fullPage: true });
+    await shot(page, "02c-objectives-panel", true);
     await c.close();
   },
   async plastic() {
@@ -150,12 +169,12 @@ const points = {
     const opts = await page.evaluate(() => [...document.querySelectorAll("[data-testid^='decide-pick-']")].map((e) => e.dataset.testid.replace("decide-pick-", "")));
     check("why.options-shown", opts.length === 3, opts);
     const d = saved(page);
-    await sel(page, "[data-testid='decide-pick-crabs']").click();
+    await press(sel(page, "[data-testid='decide-pick-crabs']"));
     await d;
     await page.waitForSelector("[data-testid='character-talk']", { timeout: 20000 });
     await settle(600);
     check("why.continue-waits", await page.evaluate(() => { const b = document.querySelector("[data-testid='scene-continue']"); return !b || b.disabled; }));
-    await page.screenshot({ path: path.join(OUT, "04-warum-herr-baumann.png"), fullPage: true });
+    await shot(page, "04-warum-herr-baumann", true);
     await c.close();
   },
   async rosa() {
@@ -164,7 +183,7 @@ const points = {
     await page.waitForSelector("[data-testid='request-input']", { timeout: 20000 });
     await sel(page, "[data-testid='request-input']").fill("Sechs Beutel Krebse");
     const d = saved(page);
-    await sel(page, "[data-testid='request-send']").click();
+    await press(sel(page, "[data-testid='request-send']"));
     await d;
     await settle(800);
     const r = sel(page, "[data-testid='recast-line']");
@@ -180,7 +199,7 @@ const points = {
     await page.waitForSelector("[data-testid='write-input']", { timeout: 20000 });
     await sel(page, "[data-testid='write-input']").fill("Flip frisst Krebse.");
     const d = saved(page);
-    await sel(page, "[data-testid='write-send']").click();
+    await press(sel(page, "[data-testid='write-send']"));
     await d;
     await settle(800);
     const t = await sel(page, "[data-testid='write-task-ask']").innerText();
@@ -204,12 +223,12 @@ const points = {
     await open(page);
     await page.waitForSelector("[data-testid='character-open']", { timeout: 20000 });
     check("character.sidebar-names-rosa", /Mit Rosa reden/.test(await sel(page, "[data-testid='character-open']").innerText()));
-    await sel(page, "[data-testid='character-open']").click();
+    await press(sel(page, "[data-testid='character-open']"));
     await page.waitForSelector("[data-testid='character-live']", { timeout: 10000 });
     const turn = async (text) => {
       const before = await page.locator("[data-testid='character-live'] li[data-role='nokt'], [data-testid='character-live'] li[data-role='app']").count();
       await sel(page, "[data-testid='character-live'] [data-testid='nokt-talk-input']").fill(text);
-      await sel(page, "[data-testid='character-live'] [data-testid='nokt-talk-send']").click();
+      await press(sel(page, "[data-testid='character-live'] [data-testid='nokt-talk-send']"));
       await page.waitForFunction((n) => document.querySelectorAll("[data-testid='character-live'] li[data-role='nokt'], [data-testid='character-live'] li[data-role='app']").length > n, before, { timeout: 30000 });
       await settle(600);
     };
@@ -220,8 +239,17 @@ const points = {
     check("character.rosa-answers-in-spanish", /tengo cangrejo fresco/.test(t) && /Ahora dímelo en español/.test(t), t.slice(0, 500));
     check("character.german-reply-withheld", !/sechs Beutel, das ist gut/.test(t), t.slice(0, 500));
     check("character.withheld-reply-in-character", /Perdón, ¿otra vez\? En español, por favor\./.test(t) && !/Hinweis der App|Schau oben/.test(t), t.slice(0, 500));
+    // His input and «Senden» are on screen together with Rosa's newest line (no scrolling inside the sidebar needed).
+    const reach = await page.evaluate(() => {
+      const box = (q) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+      const lines = [...document.querySelectorAll("[data-testid='character-live'] li[data-role='nokt']")];
+      const last = lines.at(-1)?.getBoundingClientRect();
+      return { vh: window.innerHeight, send: box("[data-testid='character-live'] [data-testid='nokt-talk-send']"), input: box("[data-testid='character-live'] [data-testid='nokt-talk-input']"), lastLine: last ? { top: Math.round(last.top), bottom: Math.round(last.bottom) } : null };
+    });
+    const onScreen = (b) => !!b && b.top >= 0 && b.bottom <= reach.vh;
+    check("character.input-and-send-on-screen", onScreen(reach.send) && onScreen(reach.input) && onScreen(reach.lastLine), reach);
     check("character.engine-never-named", !/nokt/i.test(t), t.slice(0, 500));
-    await page.screenshot({ path: path.join(OUT, "05b-rosa-conversation.png"), fullPage: true });
+    await shot(page, "05b-rosa-conversation", true);
     await c.close();
   },
   async debrief() {
@@ -236,7 +264,7 @@ const points = {
       await enabled(page, `[data-testid='${id}-input']`, 30000).catch(() => null);
       await sel(page, `[data-testid='${id}-input']`).fill(text);
       await enabled(page, `[data-testid='${id}-send']`, 30000);
-      await sel(page, `[data-testid='${id}-send']`).click();
+      await press(sel(page, `[data-testid='${id}-send']`));
       await settle(700);
     };
     await say("debrief-tricky", "Die Gramm und die Kilo");
@@ -245,10 +273,10 @@ const points = {
     await settle(800);
     const t = await sel(page, "[data-testid='quest-debrief']").innerText();
     check("debrief.placed-on-roadmap", /Die Bank kommt/.test(t), t.slice(-500));
-    await page.screenshot({ path: path.join(OUT, "08b-debrief-cliffhanger.png"), fullPage: true });
+    await shot(page, "08b-debrief-cliffhanger", true);
     await enabled(page, "[data-testid='quest-debrief-finish']", 30000);
     const d = saved(page);
-    await sel(page, "[data-testid='quest-debrief-finish']").click();
+    await press(sel(page, "[data-testid='quest-debrief-finish']"));
     const resp = await d;
     let body = "";
     try { body = (await resp.text()).slice(0, 400); } catch {}

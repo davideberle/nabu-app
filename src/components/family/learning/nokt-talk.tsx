@@ -64,6 +64,7 @@ export function NoktTalk({
   title = "Nokt",
   testId = "nokt-talk",
   layout = "full",
+  scrollLines = false,
   choices = null,
   autoFocus = false,
   blocking = false,
@@ -92,6 +93,11 @@ export function NoktTalk({
   testId?: string;
   /** `focus`: only the current exchange is on screen (Nokt's latest line, his latest words); the whole talk folds open. */
   layout?: "full" | "focus";
+  /**
+   * Dec 3 (iPad landscape): the conversation scrolls inside itself (newest line in view) so his input and «Senden» stay on
+   * screen in a short sidebar — they were cut off below the fold.
+   */
+  scrollLines?: boolean;
   /** Reviewed ideas he may tap (the look back's next-interest question); `own` focuses the box for his own words. */
   choices?: NoktTalkChoice[] | null;
   autoFocus?: boolean;
@@ -297,6 +303,11 @@ export function NoktTalk({
   const lastChild = [...lines].reverse().find((l) => l.role === "child") ?? null;
   // Focus: the current question (Nokt's or the app's latest line) and — while he waits — his own latest words after it.
   const childAfter = lastChild && (!lastNokt || lines.indexOf(lastChild) > lines.indexOf(lastNokt)) ? lastChild : null;
+  const listRef = useRef<HTMLOListElement | null>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (scrollLines && el) el.scrollTop = el.scrollHeight;
+  }, [scrollLines, lines.length, waiting]);
   const shown = layout === "focus" ? [lastNokt, childAfter].filter((x): x is Line => !!x) : lines;
   const line = (t: Line, big = false) => (
     <li key={t.key} className={`rounded-xl px-3 py-2 ${big ? "text-xl leading-snug" : "text-lg"}`} style={{ background: t.role === "nokt" ? "#edf4e6" : t.role === "app" ? "#fff8e1" : "#f3f4f1" }} data-role={t.role}>
@@ -329,7 +340,7 @@ export function NoktTalk({
           </ol>
         </details>
       ) : null}
-      <ol className="grid gap-2" aria-live="polite" data-testid={layout === "focus" ? "nokt-talk-current" : "nokt-talk-transcript"}>
+      <ol ref={listRef} className={scrollLines ? "grid max-h-[min(42dvh,26rem)] gap-2 overflow-y-auto overscroll-contain" : "grid gap-2"} aria-live="polite" data-testid={layout === "focus" ? "nokt-talk-current" : "nokt-talk-transcript"}>
         {lines.length === 0 && PLACEHOLDER[purpose] && !waiting ? <li className="text-lg">{PLACEHOLDER[purpose]}</li> : null}
         {shown.map((t) => line(t, layout === "focus" && t.role !== "child"))}
         {waiting ? <li className="text-lg italic" data-testid="nokt-talk-waiting">{lines.length === 0 && waitingLine ? waitingLine : `${who} überlegt …`}</li> : null}

@@ -799,17 +799,20 @@ function SceneBanner({ mission, active, line, saying, onReplay, onBack }: { miss
   const speaker = line?.speaker ? mission.characters.find((c) => c.id === line.speaker)?.name ?? null : null;
   const { required, resolved } = mission.progress;
   return (
-    <figure className="flex items-center gap-4 rounded-3xl p-4" style={{ background: "#eef5e4" }} data-testid="scene-banner" data-character={who?.id ?? ""}>
-      <span className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full" style={{ background: "#d6e6f0" }} data-testid="scene-portrait">
+    // Dec 3 (iPad portrait): the banner answers to ITS width (a character sidebar narrows the scene on a tablet). Narrow: the
+    // portrait and the buttons in one row, the line full width below, no companion; wide: everything in one row as before.
+    <div className="@container">
+    <figure className="flex flex-wrap items-center gap-3 rounded-3xl p-4 @md:flex-nowrap @md:gap-4" style={{ background: "#eef5e4" }} data-testid="scene-banner" data-character={who?.id ?? ""}>
+      <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full @md:h-20 @md:w-20" style={{ background: "#d6e6f0" }} data-testid="scene-portrait">
         {portrait ? (
           // eslint-disable-next-line @next/next/no-img-element -- a small static plate cropped to the face
           <img src={portrait} alt={who?.name ?? ""} className={painted ? "absolute inset-0 h-full w-full object-cover" : "absolute left-1/2 top-1 h-[250%] w-auto max-w-none -translate-x-1/2"} />
         ) : null}
       </span>
-      {mission.companion ? <SceneCompanion companion={mission.companion} /> : null}
-      <div className="grid min-w-0 flex-1 gap-1" role="group" aria-label={speaker ? `${speaker} sagt` : undefined}>
+      {mission.companion ? <span className="hidden @md:contents"><SceneCompanion companion={mission.companion} /></span> : null}
+      <div className="order-last grid min-w-0 basis-full gap-1 @md:order-none @md:flex-1 @md:basis-auto" role="group" aria-label={speaker ? `${speaker} sagt` : undefined}>
         {speaker ? <p className="text-sm font-bold uppercase tracking-wide" style={{ color: "#3d5a2a" }}>{speaker}</p> : null}
-        {line ? <p className="text-xl leading-snug sm:text-2xl" lang={line.language} data-testid="scene-line" data-language={line.language} data-fold="question">{line.text}</p> : null}
+        {line ? <p className="text-xl leading-snug break-words @md:text-2xl" lang={line.language} data-testid="scene-line" data-language={line.language} data-fold="question">{line.text}</p> : null}
         {required > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5 pt-1" aria-hidden data-testid="scene-dots">
             {Array.from({ length: required }, (_, i) => (
@@ -819,16 +822,17 @@ function SceneBanner({ mission, active, line, saying, onReplay, onBack }: { miss
         ) : null}
       </div>
       {onReplay ? (
-        <button type="button" onClick={onReplay} disabled={saying} className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full disabled:opacity-50" style={{ background: "#e7efd9", color: "#2f4a1f" }} aria-label="Nochmal hören" data-testid="scene-line-replay" data-state={saying ? "speaking" : "idle"}>
+        <button type="button" onClick={onReplay} disabled={saying} className="ml-auto inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full disabled:opacity-50 @md:ml-0" style={{ background: "#e7efd9", color: "#2f4a1f" }} aria-label="Nochmal hören" data-testid="scene-line-replay" data-state={saying ? "speaking" : "idle"}>
           <span aria-hidden className="text-2xl leading-none">🔊</span>
         </button>
       ) : null}
       {onBack ? (
-        <button type="button" onClick={onBack} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 text-xl font-bold" style={{ ...cardStyle }} aria-label="Zurück zur Insel" data-testid="scene-back">
+        <button type="button" onClick={onBack} className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 text-xl font-bold ${onReplay ? "" : "ml-auto @md:ml-0"}`} style={{ ...cardStyle }} aria-label="Zurück zur Insel" data-testid="scene-back">
           ←
         </button>
       ) : null}
     </figure>
+    </div>
   );
 }
 
