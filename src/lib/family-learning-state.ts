@@ -996,6 +996,9 @@ export function nextVisitAvailability(
   // Content v11 (2026-12-03): the first quest `v13` («Flips Speiseplan») follows Visit 11. Under the cap a running v13 is parked.
   const hasV13 = content.visits.some((v) => v.id === "v13");
   if (hasV13 && !finished.includes("v13")) return { visit: "v13", availableAt: null };
+  // Content v12 (2026-12-07): the second quest `v14` («Die Flosse heilt») follows Visit 12. Under the cap a running v14 is parked.
+  const hasV14 = content.visits.some((v) => v.id === "v14");
+  if (hasV14 && !finished.includes("v14")) return { visit: "v14", availableAt: null };
   return { visit: null, availableAt: null, reason: "all-visits-done" };
 }
 
@@ -3093,7 +3096,7 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
       case "log-transfer": return "Schreib einen neuen kurzen Satz.";
       case "summary": return "Das hast du heute geschafft.";
       case "reflect": return "Wie war es heute?";
-      case "mission": return state.currentVisit === "v13" ? "Quest: Finde heraus, was Flip frisst und wie viel." : state.currentVisit === "v12" ? "Geh über die Insel: Füll den Teich für die Schildkröte." : state.currentVisit === "v11" ? "Geh über die Insel: Plan den Teich für die Schildkröte." : state.currentVisit === "v10" ? "Geh über die Insel: Bau die Wasserleitung zum Gewächshaus." : state.currentVisit === "v9" ? "Geh über die Insel: Plan das neue Gewächshaus." : state.currentVisit === "v8" ? "Hilf Rosa, die Setzlinge in den Inselgarten zu bringen." : "Geh über die Insel: Finde heraus, was das Schiff braucht.";
+      case "mission": return state.currentVisit === "v14" ? "Quest: Hilf Flip, wieder richtig zu tauchen." : state.currentVisit === "v13" ? "Quest: Finde heraus, was Flip frisst und wie viel." : state.currentVisit === "v12" ? "Geh über die Insel: Füll den Teich für die Schildkröte." : state.currentVisit === "v11" ? "Geh über die Insel: Plan den Teich für die Schildkröte." : state.currentVisit === "v10" ? "Geh über die Insel: Bau die Wasserleitung zum Gewächshaus." : state.currentVisit === "v9" ? "Geh über die Insel: Plan das neue Gewächshaus." : state.currentVisit === "v8" ? "Hilf Rosa, die Setzlinge in den Inselgarten zu bringen." : "Geh über die Insel: Finde heraus, was das Schiff braucht.";
     }
   }
   const availability = nextVisitAvailability(state, content, now);
@@ -3111,6 +3114,7 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
     if (availability.visit === "v11") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v11") ?? 10}): die Schildkröte.`;
     if (availability.visit === "v12") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v12") ?? 11}): den Teich füllen.`;
     if (availability.visit === "v13") return `Eine neue Quest (Besuch ${visitOrdinal(state, "v13") ?? 12}): Flips Speiseplan.`;
+    if (availability.visit === "v14") return `Eine neue Quest (Besuch ${visitOrdinal(state, "v14") ?? 13}): Die Flosse heilt.`;
     if (availability.visit === "v10") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v10") ?? 9}): die Wasserleitung.`;
     return "Zurück zur Basis — ein neuer Besuch wartet.";
   }

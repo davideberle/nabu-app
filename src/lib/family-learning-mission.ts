@@ -67,6 +67,7 @@ import { buildNoktRequest, checkNoktOutcome, checkNoktReply, NOKT_MAX_CHILD_TURN
 import { suggestSpacing } from "./family-learning-writing.ts";
 import { applyReason, bookQuest, questView, recastLine, reasonLabel, shuffled, shuffleSeed, type QuestView, type ReasonSpec, type ReasonState } from "./family-learning-quest.ts";
 import { checkWritingTask, type WritingTaskVerdict } from "./family-learning-writing-task.ts";
+import { nextInObjective, spotHit, stepLanguage, stepTextPairs, type ComicSpec } from "./family-learning-comic.ts";
 
 // ---------------------------------------------------------------------------
 // State (MissionState.missions — additive)
@@ -225,6 +226,8 @@ export type MissionStepRun = {
   task?: { rounds: { text: string; at: string; verdict: WritingTaskVerdict; mechanics: WritingMechanic[] }[]; modelAt: string | null; spellingAsked: boolean };
   /** Quest frame: Rosa's Spanish recast of his German/mixed words (her reviewed line; supplies the Spanish words). */
   recast?: { line: string; de: string; at: string } | null;
+  /** Dec 7 (frame 2): his clicks on the photo (in %), whether he found the thing, and whether it was shown after the tries. */
+  spot?: { tries: { x: number; y: number; hit: boolean; at: string }[]; found: boolean; shown: boolean };
 };
 
 export type MissionTutorTurn = {
@@ -356,13 +359,17 @@ export type MissionAction =
   | { a: "arrive"; place: string }
   | { a: "open"; step: string }
   | { a: "leave" }
+  /** Dec 7 (quest frame 2): «Weiter» after a finished step — straight on to the next open step of the same objective (no map). */
+  | { a: "next" }
+  /** Dec 7: a click on the photo of a «find it» step (in % of the photo). */
+  | { a: "spot"; step: string; x: number; y: number }
   | { a: "story-done"; step: string }
   | { a: "answer-question"; step: string; question: string; value: string }
   | { a: "answer-calc"; step: string; values: Record<string, number | null>; raw: string }
   | { a: "choose"; step: string; option: string }
   | { a: "produce"; step: string; response: string; modality: "typed" | "word-bank" }
   | { a: "meaning"; step: string; word: string }
-  | { a: "support"; step: string; kind: "play" | "transcript" | "translation" | "word-bank" | "line-translation" | "letters" | "prior-claim"; line?: number }
+  | { a: "support"; step: string; kind: "play" | "transcript" | "translation" | "word-bank" | "line-translation" | "letters" | "prior-claim" | "bundles"; line?: number }
   /** Isabel's workshop: the wooden things she says she found at home (her own report, up to the step's count; never verified). */
   | { a: "craft-found"; step: string; items: string[] }
   /** Listening: what the device reported for the last requested play (`child-voice` / `browser` = playback completion event reported; `failed` = none). */
@@ -1202,7 +1209,9 @@ function writeAgainstTask(state: MissionState, run: MissionRun, def: MissionDef,
     return { task: "met", withHelp };
   }
   r.phase = "clarified";
-  if (!t.modelAt && t.rounds.filter((x) => !x.verdict.ok).length >= task.modelAfter) {
+  // Dec 7 (frame 2, BUILD-BRIEF A10): the model comes after `modelAfter` versions, whatever was missing in them.
+  const tries = def.quest?.frame === 2 ? t.rounds.length : t.rounds.filter((x) => !x.verdict.ok).length;
+  if (!t.modelAt && tries >= task.modelAfter) {
     t.modelAt = env.nowIso;
     r.support.push({ kind: "answer-shown", at: env.nowIso, detail: "model-text" });
     support(records, env, def, step, "answer-shown", { model: task.model });
@@ -1259,9 +1268,64 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       result = { left: true };
       break;
     }
+    case "next": {
+      // Dec 7 (BUILD-BRIEF A9): one objective = one scene. After a finished step the next open step of the same objective opens
+      // at once (a scene cut when it is at another place); between objectives the map comes back.
+      if (def.quest?.frame !== 2) throw new MissionOpError("invalid", "only a frame-2 quest goes on without the map");
+      const cur = run.active ? stepDef(def, run.active) : null;
+      if (cur && run.steps[cur.id]?.status === "active") throw new MissionOpError("not-allowed", "finish this step first");
+      run.active = null;
+      const st = statuses();
+      const nextId = cur ? nextInObjective(def.quest.objectives, def.steps.map((x) => x.id), cur.id, (id) => st[id] === "available" || st[id] === "active") : null;
+      if (nextId) {
+        const nx = stepDef(def, nextId);
+        if (run.position !== nx.place) {
+          run.position = nx.place;
+          if (!run.visited.includes(nx.place)) run.visited.push(nx.place);
+        }
+        run.active = nx.id;
+        if (!run.steps[nx.id]) {
+          run.steps[nx.id] = emptyStepRun(env.nowIso);
+          if (!["story", "outcome", "typing-block"].includes(nx.kind)) records.exposures.push({ taskId: taskId(def, nx), taskVersion: nx.version, kind: "shown", source: "mission-open", at: env.nowIso });
+          if (nx.kind === "solve") revealNextPart(records, env, def, nx, run.steps[nx.id]);
+          for (const w of nx.produce?.modelled ?? []) {
+            const norm = stripAccents(normalizeAnswer(w));
+            if (!run.shownWords.includes(norm)) run.shownWords.push(norm);
+          }
+        }
+      }
+      result = nextId ? { opened: nextId } : { left: true };
+      break;
+    }
+    case "spot": {
+      const { step, r } = requireActive(run, def, action.step);
+      if (!step.spot) throw new MissionOpError("invalid", "nothing to find on this step");
+      if (r.status !== "active") throw new MissionOpError("not-allowed", "the step is finished");
+      const x = Number(action.x), y = Number(action.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) throw new MissionOpError("invalid", "a click on the photo (0–100 %)");
+      const sp = (r.spot = r.spot ?? { tries: [], found: false, shown: false });
+      if (sp.found || sp.shown) {
+        result = { found: sp.found, shown: sp.shown };
+        break;
+      }
+      const hit = spotHit(step.spot.targets, x, y);
+      sp.tries.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, hit, at: env.nowIso });
+      if (hit) {
+        sp.found = true;
+        support(records, env, def, step, "spot-found", { tries: sp.tries.length });
+      } else if (sp.tries.length >= step.spot.maxTries) {
+        sp.shown = true;
+        r.support.push({ kind: "spot-shown", at: env.nowIso });
+        support(records, env, def, step, "spot-shown", { tries: sp.tries.length });
+      }
+      result = { found: sp.found, shown: sp.shown, line: sp.found ? step.spot.found : step.spot.miss };
+      break;
+    }
     case "story-done": {
       const { step, r } = requireActive(run, def, action.step);
       if (step.kind !== "story" && step.kind !== "outcome" && step.kind !== "craft") throw new MissionOpError("invalid", "not a story step");
+      // Dec 7: a «find it» beat ends only once he found the thing (or it was shown after the tries).
+      if (step.spot && !(r.spot?.found || r.spot?.shown)) throw new MissionOpError("not-allowed", "find it in the photo first");
       if (r.status === "active") finishStep(state, run, def, step, r, "done", "unscored", env);
       result = { done: step.id };
       break;
@@ -1293,9 +1357,15 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       if (action.kind === "transcript") {
         if (step.kind !== "listen") throw new MissionOpError("invalid", "only listening steps have a transcript");
         if (r.plays < 1) throw new MissionOpError("not-allowed", "listen first; the text is a help after listening");
+      } else if (action.kind === "translation" && def.quest?.frame === 2) {
+        // Dec 7 (BUILD-BRIEF A3): «Was heisst das?» on a Spanish/English scene — the German of what is on screen (recorded help).
+        if (stepLanguage(step as unknown as Record<string, unknown>, def.characters as unknown as Record<string, unknown>[]) === "de") throw new MissionOpError("invalid", "this scene is German");
       } else if (action.kind === "translation") {
         if (step.kind !== "listen" || !step.text?.de) throw new MissionOpError("invalid", "no translation for this step");
         if (r.plays < 1) throw new MissionOpError("not-allowed", "listen first; the translation is a help after listening");
+      } else if (action.kind === "bundles") {
+        // Dec 7 (BUILD-BRIEF A7): he grouped the bundles himself (discover first) — recorded, never help; the questions open now.
+        if (!step.solve?.bundles) throw new MissionOpError("invalid", "no bundles on this step");
       } else if (action.kind === "word-bank" && step.produce?.bankAfterAttempt && !r.attempts.some((a) => a.kind === "answer")) {
         throw new MissionOpError("not-allowed", "the word list comes after a first try");
       } else if (action.kind === "word-bank") {
@@ -1688,6 +1758,7 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       const { step, r } = requireActive(run, def, action.step);
       const { part, pr } = requirePart(step, r, action.part);
       if (pr.status !== "open" || pr.phase === "taught") throw new MissionOpError("not-allowed", pr.phase === "taught" ? "type the answer from the worked solution" : "this question is answered");
+      if (step.solve?.bundles && !r.support.some((x) => x.kind === "bundles")) throw new MissionOpError("not-allowed", "group the bundles first");
       // Step 1 (S1-09): a calculation part takes the written calculation; its product is the value, the text is the evidence.
       const value = part.calculation ? parseCalculation(action.value, part.calculation.factors) : parseWhole(action.value);
       const raw = String(action.value ?? "").trim().slice(0, part.calculation ? 24 : 12);
@@ -2356,6 +2427,27 @@ export type MissionActiveView = {
   factsUpFront?: boolean;
   /** Quest frame: the step's picture (drawn or photo) for map missions. */
   questPicture?: string | null;
+  /** Dec 7 (frame 2): a real photo shown beside the step's picture (e.g. the flipper next to the bone diagram). */
+  questPhoto?: string | null;
+  /** Dec 7 (frame 2): the comic panel of this beat — the app draws one bubble per intro line. */
+  comic?: ComicSpec | null;
+  /** Dec 7 (frame 2): the scene's language (its character's) — a foreign scene offers «Was heisst das?» and no German. */
+  sceneLanguage?: "de" | "es" | "en";
+  /** Dec 7: the German of what is on screen, only after «Was heisst das?» was tapped (recorded help). */
+  translations?: { text: string; de: string }[] | null;
+  /** Dec 7: the character is here on the radio (Dr. Mateo at the pond) or along on a trip. */
+  away?: "radio" | "trip" | null;
+  /** Dec 7: find the thing in the photo — his tries, found, or shown after the tries (then the target areas are drawn). */
+  spot?: { picture: string; prompt: string; tries: { x: number; y: number; hit: boolean }[]; found: boolean; shown: boolean; maxTries: number; targets: { x: number; y: number; w: number; h: number }[] | null; line: string | null } | null;
+  /** Dec 7: the bundles to group before the questions (done = grouped). */
+  bundles?: { groups: number; per: number; unit: string; done: boolean } | null;
+  /** Dec 7: the dive logbook of the living scene and the minimum that counts (seconds). */
+  dives?: { label: string; seconds: number }[] | null;
+  diveMin?: number | null;
+  /** Dec 7: pictured words beside a request (word → picture). */
+  wordPictures?: Record<string, string> | null;
+  /** Dec 7: his sentence also goes to the character live (the app still scores). */
+  liveRequest?: boolean;
   choice: { prompt: string; options: { id: string; label: string }[]; picked: { id: string; feedback: string; best: boolean }[]; teach: string | null } | null;
   produce: { language: string; frame: string; instruction: string; wordBank: string[] | null; bankLocked: boolean; feedback: string | null; repairLine: string | null; askMeaning: { given: string; options: { word: string; meaningDe: string }[] } | null; shownSentence: string | null; tries: number; maxTries: number; lastResponse: string | null; practiceFeedback?: string | null; practiceLeft?: number } | null;
   typing: TypingBlockView | null;
@@ -2606,6 +2698,29 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
 /** Quest frame: the view parts of the active step (reason talk, task writing, recast, shuffled options, picture). */
 function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: MissionStepRun): Partial<MissionActiveView> {
   const out: Partial<MissionActiveView> = { factsUpFront: true, questPicture: step.picture ?? null };
+  if (def.quest?.frame === 2) {
+    const lang = stepLanguage(step as unknown as Record<string, unknown>, def.characters as unknown as Record<string, unknown>[]);
+    out.sceneLanguage = lang;
+    out.questPhoto = step.photo ?? null;
+    out.comic = step.comic ?? null;
+    out.away = step.away ?? null;
+    if (lang !== "de" && r.support.some((x) => x.kind === "translation")) {
+      // The listening text's German only once he has listened (the message is the task, not the translation).
+      out.translations = stepTextPairs(step as unknown as Record<string, unknown>).filter((p) => p.de && (p.where !== "listening text" || r.plays > 0)).map((p) => ({ text: p.text, de: p.de! }));
+    } else out.translations = null;
+    if (step.spot) {
+      const sp = r.spot;
+      const last = sp?.tries[sp.tries.length - 1] ?? null;
+      out.spot = { picture: step.spot.picture, prompt: step.spot.prompt, tries: (sp?.tries ?? []).map((t) => ({ x: t.x, y: t.y, hit: t.hit })), found: !!sp?.found, shown: !!sp?.shown, maxTries: step.spot.maxTries, targets: sp?.found || sp?.shown ? step.spot.targets : null, line: !last ? null : sp?.found ? step.spot.found : step.spot.miss };
+    }
+    if (step.solve?.bundles) out.bundles = { ...step.solve.bundles, done: r.support.some((x) => x.kind === "bundles") };
+    if (step.dives) {
+      out.dives = step.dives;
+      out.diveMin = step.diveMin ?? null;
+    }
+    if (step.produce?.pictures) out.wordPictures = step.produce.pictures;
+    if (step.produce?.live) out.liveRequest = true;
+  }
   const spec = step.kind === "talk" ? step.talk : step.decide?.why;
   if (spec && (step.kind === "talk" || r.reason)) {
     const turns: NonNullable<MissionActiveView["reason"]>["turns"] = [{ who: "character", text: spec.prompt }];

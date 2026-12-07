@@ -9,6 +9,24 @@ import photoGreenTurtleSeagrass from "@/assets/family-learning/cozy/photo-green-
 import photoPlasticBags from "@/assets/family-learning/cozy/photo-plastic-bags.webp";
 import photoBarrelJellyfish from "@/assets/family-learning/cozy/photo-barrel-jellyfish.webp";
 import photoLoggerheadCheck from "@/assets/family-learning/cozy/photo-loggerhead-check.webp";
+// Dec 7 — Santiago Visit 13 «Die Flosse heilt»: text-free comic panels (the app draws the bubbles), the bone diagram, photos.
+import p01Briefing from "@/assets/family-learning/comic/p01-briefing.webp";
+import p02HandAndFlipper from "@/assets/family-learning/comic/p02-hand-and-flipper.webp";
+import p03Training from "@/assets/family-learning/comic/p03-training.webp";
+import p04RosaShop from "@/assets/family-learning/comic/p04-rosa-shop.webp";
+import p05BeachPatrol from "@/assets/family-learning/comic/p05-beach-patrol.webp";
+import p06DiveTest from "@/assets/family-learning/comic/p06-dive-test.webp";
+import p07QuestComplete from "@/assets/family-learning/comic/p07-quest-complete.webp";
+import p08Cliffhanger from "@/assets/family-learning/comic/p08-cliffhanger.webp";
+import diagramHandFlipper from "@/assets/family-learning/comic/diagram-hand-flipper.webp";
+import photoLoggerheadFlipper from "@/assets/family-learning/comic/photo-loggerhead-flipper.webp";
+import photoPlasticBag from "@/assets/family-learning/comic/photo-plastic-bag.webp";
+import photoTurtleFishingLine from "@/assets/family-learning/comic/photo-turtle-fishing-line.webp";
+import photoGhostNet from "@/assets/family-learning/comic/photo-ghost-net.webp";
+import photoLoggerheadDiving from "@/assets/family-learning/comic/photo-loggerhead-diving.webp";
+import photoRehabPool from "@/assets/family-learning/comic/photo-rehab-pool.webp";
+import shelfGuantes from "@/assets/family-learning/comic/shelf-guantes.webp";
+import { COMIC_PHOTO_CREDITS } from "@/lib/family-learning-comic";
 
 export const QUEST_PHOTOS: Record<string, StaticImageData> = {
   "photo-loggerhead-pool": photoLoggerheadPool,
@@ -17,6 +35,27 @@ export const QUEST_PHOTOS: Record<string, StaticImageData> = {
   "photo-plastic-bags": photoPlasticBags,
   "photo-barrel-jellyfish": photoBarrelJellyfish,
   "photo-loggerhead-check": photoLoggerheadCheck,
+  "photo-loggerhead-flipper": photoLoggerheadFlipper,
+  "photo-plastic-bag": photoPlasticBag,
+  "photo-turtle-fishing-line": photoTurtleFishingLine,
+  "photo-ghost-net": photoGhostNet,
+  "photo-loggerhead-diving": photoLoggerheadDiving,
+  "photo-rehab-pool": photoRehabPool,
+};
+
+/** Dec 7: pictures shown as rasters without a credit line (the app's own comic art and drawings). */
+export const COMIC_ART: Record<string, StaticImageData> = {
+  "p01-briefing": p01Briefing,
+  "p02-hand-and-flipper": p02HandAndFlipper,
+  "p03-training": p03Training,
+  "p04-rosa-shop": p04RosaShop,
+  "p05-beach-patrol": p05BeachPatrol,
+  "p06-dive-test": p06DiveTest,
+  "p07-quest-complete": p07QuestComplete,
+  "p08-cliffhanger": p08Cliffhanger,
+  "diagram-hand-flipper": diagramHandFlipper,
+  "diagram-flipper-count": diagramHandFlipper,
+  "shelf-guantes": shelfGuantes,
 };
 
 /** The small credit line under each photo (Wikimedia Commons; licences checked in the visit's PHOTOS.html). */
@@ -27,6 +66,7 @@ export const QUEST_PHOTO_CREDITS: Record<string, string> = {
   "photo-plastic-bags": "Foto: U+1F360, CC BY-SA 4.0",
   "photo-barrel-jellyfish": "Foto: Rodolfo Cappa, CC BY 4.0",
   "photo-loggerhead-check": "Foto: Virginia State Parks staff, CC BY 2.0",
+  ...COMIC_PHOTO_CREDITS,
 };
 
 export const QUEST_DRAWN = [
@@ -34,6 +74,8 @@ export const QUEST_DRAWN = [
   "scale-4060", "bowls-7", "bowls-3", "shop-bags", "kasse", "feed-morning", "feed-evening", "feed-night", "crab-pieces", "crab-whole",
   "crab-cooked", "leftovers-out", "leftovers-in", "leftovers-tomorrow", "leftovers-bin", "notebook", "bowl-more", "pump-alone",
   "krankenakte", "weight-chart",
+  // Dec 7 — Visit 13 (drawn in code)
+  "fist-vs-hand", "act-swim", "act-sleep", "act-eat", "pond-4m", "plan-week", "zehner-bundles", "stopwatch", "kasse-17", "logbook-dives",
 ] as const;
 
 const SEA = "#7fc4df";
@@ -195,6 +237,79 @@ export function QuestShape({ id }: { id: string }) {
           {[[18, 1, 52], [42, 4, 44], [66, 7, 26]].map(([x, d, h]) => <g key={d}><rect x={x - 6} y={62 - h} width={12} height={h} fill="#7fb07a" stroke="#4f8f3a" /><text x={x} y={70} textAnchor="middle" fontSize={6} fill={INK}>Tag {d}</text></g>)}
         </g>
       );
+    // ---------------------------------------------------------------- Dec 7 — Visit 13 «Die Flosse heilt»
+    case "fist-vs-hand":
+      return (
+        <g>
+          <rect x={0} y={0} width={80} height={80} fill="#bfe3f0" />
+          <path d="M 0 22 Q 10 19 20 22 T 40 22 T 60 22 T 80 22" stroke="#e8f6fb" fill="none" strokeWidth={1.5} />
+          <line x1={40} y1={8} x2={40} y2={76} stroke="#ffffff" strokeWidth={1} strokeDasharray="2 2" />
+          {/* left: a fist pushes a little water */}
+          <rect x={10} y={36} width={16} height={14} rx={6} fill="#e8b48a" stroke="#9a6a45" strokeWidth={1.2} />
+          <rect x={14} y={50} width={8} height={12} fill="#e8b48a" stroke="#9a6a45" strokeWidth={1.2} />
+          <path d="M 8 40 q -4 3 0 6" stroke="#3b7fa8" fill="none" strokeWidth={1.4} />
+          <text x={20} y={74} textAnchor="middle" fontSize={6.5} fontWeight={700} fill={INK}>Faust</text>
+          {/* right: an open hand pushes much more water */}
+          <g transform="translate(60 46)">
+            {[-9, -4.5, 0, 4.5, 9].map((dx, i) => <rect key={i} x={dx - 1.8} y={i === 0 ? -6 : -14} width={3.6} height={i === 0 ? 10 : 16} rx={1.8} fill="#e8b48a" stroke="#9a6a45" strokeWidth={0.8} transform={i === 0 ? "rotate(-35)" : undefined} />)}
+            <rect x={-8} y={0} width={18} height={12} rx={4} fill="#e8b48a" stroke="#9a6a45" strokeWidth={1.2} />
+            <rect x={-3} y={12} width={8} height={6} fill="#e8b48a" stroke="#9a6a45" strokeWidth={1.2} />
+          </g>
+          {[30, 36, 42, 48].map((y) => <path key={y} d={`M 46 ${y} q -5 4 0 8`} stroke="#3b7fa8" fill="none" strokeWidth={1.4} />)}
+          <text x={60} y={74} textAnchor="middle" fontSize={6.5} fontWeight={700} fill={INK}>offene Hand</text>
+        </g>
+      );
+    case "act-swim":
+      return <g><rect x={0} y={0} width={80} height={80} fill="#3f8fb8" /><rect x={0} y={0} width={80} height={16} fill="#a9dcef" /><Turtle x={40} y={44} s={1.8} /><path d="M 12 40 h 10 M 10 48 h 12 M 14 56 h 8" stroke="#d8f0f8" strokeWidth={2} strokeLinecap="round" /></g>;
+    case "act-sleep":
+      return <g><rect x={0} y={0} width={80} height={80} fill="#22314f" /><Moon x={64} y={16} /><rect x={0} y={56} width={80} height={24} fill="#2f5d7a" /><Turtle x={36} y={56} s={1.6} /><text x={52} y={40} fontSize={10} fontWeight={700} fill="#f3e9b5">z</text><text x={58} y={32} fontSize={13} fontWeight={700} fill="#f3e9b5">z</text></g>;
+    case "act-eat":
+      return <g><rect x={0} y={0} width={80} height={80} fill="#bfe3f0" /><Turtle x={30} y={44} s={1.6} /><Crab x={62} y={46} s={1.3} /></g>;
+    case "pond-4m":
+      return (
+        <g>
+          <rect x={0} y={0} width={80} height={80} fill="#d9c9a3" />
+          <rect x={10} y={22} width={60} height={34} rx={8} fill={SEA} stroke="#4f8fa8" strokeWidth={2} />
+          <Turtle x={22} y={39} s={0.8} />
+          <path d="M 30 39 H 62" stroke="#ffffff" strokeWidth={1.2} strokeDasharray="3 2" />
+          <path d="M 60 36 L 64 39 L 60 42" stroke="#ffffff" fill="none" strokeWidth={1.2} />
+          <line x1={10} y1={64} x2={70} y2={64} stroke={INK} strokeWidth={1.5} />
+          <line x1={10} y1={60} x2={10} y2={68} stroke={INK} strokeWidth={1.5} />
+          <line x1={70} y1={60} x2={70} y2={68} stroke={INK} strokeWidth={1.5} />
+          <rect x={30} y={58} width={20} height={11} rx={2} fill="#fffdf6" />
+          <text x={40} y={67} textAnchor="middle" fontSize={9} fontWeight={700} fill={INK}>4 m</text>
+        </g>
+      );
+    case "plan-week":
+      return (
+        <g>
+          <rect x={3} y={8} width={74} height={64} rx={3} fill={PAPER} stroke="#9b8558" />
+          {Array.from({ length: 7 }, (_, i) => (
+            <g key={i}>
+              <text x={8} y={20 + i * 8} fontSize={5.5} fill={INK}>Tag {i + 1}</text>
+              <rect x={30} y={15 + i * 8} width={42} height={6.5} rx={1} fill={i === 0 ? "#e6f1df" : "#ffffff"} stroke="#c9b28c" strokeWidth={0.6} />
+              {i === 0 ? <text x={51} y={20 + i * 8} textAnchor="middle" fontSize={5.5} fontWeight={700} fill={INK}>120 m</text> : <text x={51} y={20 + i * 8} textAnchor="middle" fontSize={5.5} fill="#b5a88f">?</text>}
+            </g>
+          ))}
+        </g>
+      );
+    case "zehner-bundles":
+      return <g>{Array.from({ length: 8 }, (_, i) => <g key={i} transform={`translate(${8 + (i % 4) * 18} ${i < 4 ? 14 : 44})`}>{[0, 2, 4, 6, 8].map((dx) => <rect key={dx} x={dx} y={0} width={1.6} height={22} fill="#d9a857" />)}<rect x={-1} y={9} width={12} height={3} fill="#b5452f" /><text x={5} y={29} textAnchor="middle" fontSize={5.5} fontWeight={700} fill={INK}>10</text></g>)}</g>;
+    case "stopwatch":
+      return (
+        <g>
+          <rect x={34} y={6} width={12} height={8} rx={2} fill="#8a9aa3" />
+          <circle cx={40} cy={44} r={28} fill="#f4f6f7" stroke="#6d7d86" strokeWidth={4} />
+          {Array.from({ length: 12 }, (_, i) => <line key={i} x1={40} y1={20} x2={40} y2={i % 3 === 0 ? 25 : 23} stroke={INK} strokeWidth={1.2} transform={`rotate(${i * 30} 40 44)`} />)}
+          <line x1={40} y1={44} x2={40} y2={22} stroke="#c0503d" strokeWidth={2} />
+          <circle cx={40} cy={44} r={2.5} fill={INK} />
+          <text x={40} y={60} textAnchor="middle" fontSize={6} fontWeight={700} fill={INK}>1 min = 60 s</text>
+        </g>
+      );
+    case "kasse-17":
+      return <g><rect x={6} y={30} width={68} height={42} rx={5} fill="#9a6a3a" stroke="#5e3d1e" strokeWidth={2} /><rect x={6} y={22} width={68} height={10} rx={3} fill="#b9814a" stroke="#5e3d1e" strokeWidth={2} />{Array.from({ length: 17 }, (_, i) => <circle key={i} cx={14 + (i % 6) * 10.5} cy={40 + Math.floor(i / 6) * 11} r={4.4} fill="#e6c766" stroke="#a8852e" strokeWidth={1} />)}</g>;
+    case "logbook-dives":
+      return <g><rect x={10} y={6} width={60} height={68} rx={3} fill={PAPER} stroke="#9b8558" />{[0, 1, 2, 3, 4].map((i) => <g key={i}><circle cx={20} cy={20 + i * 12} r={3} fill="#bfe3f0" stroke="#4f8fa8" /><line x1={28} y1={21 + i * 12} x2={62} y2={21 + i * 12} stroke="#c9b28c" /></g>)}</g>;
     default:
       return null;
   }
@@ -202,13 +317,20 @@ export function QuestShape({ id }: { id: string }) {
 
 /** A quest picture in a larger frame: a photo (with its credit line) or a drawing. */
 export function QuestPicture({ id, className = "h-48 w-full", label }: { id: string; className?: string; label?: string }) {
+  const art = COMIC_ART[id];
+  if (art) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- a fixed comic picture
+      <img src={art.src} alt={label ?? ""} className={`${className} rounded-2xl object-contain`} data-quest-picture={id} />
+    );
+  }
   const photo = QUEST_PHOTOS[id];
   if (photo) {
     return (
       <figure className="flex flex-col items-center" data-quest-picture={id}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={photo.src} alt={label ?? ""} className={`${className} rounded-2xl object-cover`} />
-        <figcaption className="mt-1 text-[11px]" style={{ color: "#8a7a66" }} data-testid="photo-credit">{QUEST_PHOTO_CREDITS[id]}</figcaption>
+        <figcaption className="mt-1 text-[13px]" style={{ color: "#6e604f" }} data-testid="photo-credit">{QUEST_PHOTO_CREDITS[id]}</figcaption>
       </figure>
     );
   }

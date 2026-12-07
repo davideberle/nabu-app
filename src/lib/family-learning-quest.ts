@@ -18,10 +18,16 @@
 // ---------------------------------------------------------------------------
 
 import type { MissionLine } from "./family-learning-mission-spec.ts";
+import { briefingRequiresOk, checkComic, checkOneLanguage, type ComicCrop } from "./family-learning-comic.ts";
 
-export type QuestObjective = { id: string; label: string; steps: string[]; line: MissionLine; world?: string };
+export type QuestObjective = { id: string; label: string; steps: string[]; line: MissionLine; world?: string; /** Dec 7 (frame 2): the panel that closes the objective (the giver's line is its bubble). */ panel?: { panel: string; crop?: ComicCrop | null } };
 export type QuestRoadmapItem = { id: string; title: string; words: string[]; chapter?: number; kind?: "quest" };
 export type QuestDef = {
+  /**
+   * Dec 7 (Visit 13): `2` switches on the second round of the frame for this mission — comic panels for every story beat, one
+   * character one language (content check), «Was heisst das?», no map trip inside an objective, the dive scene. Absent = Dec 3.
+   */
+  frame?: 2;
   id: string;
   name: string;
   goal: string;
@@ -31,6 +37,8 @@ export type QuestDef = {
   host: string;
   briefing: string;
   complete: string;
+  /** Dec 7 (frame 2): the comic panel of «Quest abgeschlossen!». */
+  completePanel?: string;
   objectives: QuestObjective[];
   reward: { taler: number; items: string[]; journal: string; world?: string };
   chapter: { id: string; title: string; quest: number; quests: number; next: QuestRoadmapItem[]; roadmap: QuestRoadmapItem[] };
@@ -49,7 +57,7 @@ export type QuestDef = {
 export type ReasonSpec = { character: string; prompt: string; reasons: string[]; nudges: string[]; accepted: string; without: string; maxTries: number };
 
 /** Rosa's recast of German or mixed words (reviewed glossary; output in her language). */
-export type RecastSpec = { words: { de: string[]; es: string }[]; line: string; lineDe: string };
+export type RecastSpec = { words: { de: string[]; es: string }[]; line: string; lineDe: string; /** Dec 7: how two recast words are joined («guantes y bolsas»); default a space. */ join?: string };
 
 // ---------------------------------------------------------------------------
 // Minimal shapes of the run and the mission this module reads (structural, so the engine's types stay the source).
@@ -82,7 +90,8 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
   if (!charIds.has(String(q.giver)) || !charIds.has(String(q.host))) problems.push(`${label}: giver and host must be characters of the mission`);
   if (!stepIds.has(String(q.briefing)) || !stepIds.has(String(q.complete))) problems.push(`${label}: briefing and complete must name steps`);
   const brief = steps.find((s) => s.id === q.briefing);
-  if (brief && (brief.kind !== "story" || (Array.isArray(brief.requires) && brief.requires.length))) problems.push(`${label}: the briefing is the first story step (no requirements)`);
+  // Dec 7 (frame 2): typing comes first, so the briefing may require the typing block — nothing else.
+  if (brief && (brief.kind !== "story" || (Array.isArray(brief.requires) && brief.requires.length && !(q.frame === 2 && briefingRequiresOk(brief.requires, steps))))) problems.push(`${label}: the briefing is the first story step (no requirements)`);
   const done = steps.find((s) => s.id === q.complete);
   if (done && done.kind !== "outcome") problems.push(`${label}: complete names the outcome step`);
   const objectives = Array.isArray(q.objectives) ? q.objectives.filter(rec) : [];
@@ -129,9 +138,14 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
   for (const s of steps) {
     if (s.character === null || s.character === undefined) continue;
     const home = chars.find((c) => c.id === s.character)?.home;
-    if (home && s.place !== home) problems.push(`${label}: step ${String(s.id)} puts ${String(s.character)} at ${String(s.place)}, but ${String(s.character)} stays at ${String(home)}`);
+    // Dec 7: a character away from home only by radio (Dr. Mateo joins at the pond) or going along (`away: "trip"`).
+    if (home && s.place !== home && !(q.frame === 2 && (s.away === "radio" || s.away === "trip"))) problems.push(`${label}: step ${String(s.id)} puts ${String(s.character)} at ${String(s.place)}, but ${String(s.character)} stays at ${String(home)}`);
   }
   // Reasoning picks need their «Warum?»; conversation steps need the reason words.
+  if (q.frame === 2) {
+    checkComic(m, problems);
+    checkOneLanguage(m, problems);
+  }
   for (const s of steps) {
     const why = s.kind === "talk" ? (rec(s.talk) ? s.talk : null) : rec(s.decide) && rec(s.decide.why) ? s.decide.why : null;
     if (s.kind === "talk" && !why) problems.push(`${label}: talk step ${String(s.id)} needs its talk spec`);
@@ -332,7 +346,7 @@ export function recastLine(text: string, spec: RecastSpec): { line: string; de: 
   const words = norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const found = spec.words.filter((w) => w.de.some((d) => words.includes(norm(d))));
   if (!found.length) return null;
-  let es = found.map((w) => w.es).join(" ");
+  let es = found.map((w) => w.es).join(spec.join ?? " ");
   es = es.replace(/^de /, "");
   const cap = es.charAt(0).toUpperCase() + es.slice(1);
   return { line: spec.line.replace("{es}", cap), de: spec.lineDe.replace("{es}", cap), es };
@@ -395,7 +409,7 @@ export type DebriefRecord = { tricky: string | null; next: string | null; placem
 // his own words can fill («{fragment}») are left out: they are shown, never spoken.
 // ---------------------------------------------------------------------------
 
-type StepLines = { id: string; kind: string; character: string | null; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: { language: string; recast?: RecastSpec } };
+type StepLines = { id: string; kind: string; character: string | null; spot?: { prompt: string; miss: string; found: string }; questions?: { prompt: string }[]; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: { language: string; recast?: RecastSpec } };
 export type QuestLine = { text: string; speaker: string; language: "de" | "en" | "es"; where: string };
 
 function subsets<T>(items: T[]): T[][] {
@@ -420,10 +434,14 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters
       for (let have = 1; have < task.sentences; have += 1) push(task.askMoreSentences.replace("{n}", String(task.sentences)).replace("{have}", String(have)), s.character, "de", `${s.id} task`);
       for (const p of task.parts) push(p.ask, s.character, "de", `${s.id} task`);
     }
+    // Dec 7 (frame 2): the spot-the-thing lines and the questions a foreign character asks are spoken in its voice too.
+    if (q.frame === 2 && s.spot && s.character) for (const t of [s.spot.prompt, s.spot.miss, s.spot.found]) push(t, s.character, "de", `${s.id} spot`);
+    const sc = q.frame === 2 && s.character ? m.characters?.find((x) => x.id === s.character) : null;
+    if (sc && (sc.language === "es" || sc.language === "en")) for (const qu of s.questions ?? []) push(qu.prompt, s.character!, sc.language, `${s.id} question`);
     const rc = s.produce?.recast;
     if (rc && s.character) {
       for (const set of subsets(rc.words)) {
-        const es = set.map((w) => w.es).join(" ").replace(/^de /, "");
+        const es = set.map((w) => w.es).join(rc.join ?? " ").replace(/^de /, "");
         push(rc.line.replace("{es}", es.charAt(0).toUpperCase() + es.slice(1)), s.character, (s.produce!.language as "es") ?? "es", `${s.id} recast`);
       }
     }

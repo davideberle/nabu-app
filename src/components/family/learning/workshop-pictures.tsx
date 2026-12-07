@@ -158,7 +158,7 @@ import cozyPhotoEggtooth from "@/assets/family-learning/cozy/photo-eggtooth.webp
 import cozyPhotoNestlings from "@/assets/family-learning/cozy/photo-nestlings.webp";
 import cozyPhotoPinfeathers from "@/assets/family-learning/cozy/photo-pinfeathers.webp";
 import cozyPhotoRobinNest from "@/assets/family-learning/cozy/photo-robin-nest.webp";
-import { QUEST_PHOTOS, QuestShape } from "./quest-pictures";
+import { COMIC_ART, QUEST_PHOTOS, QuestShape } from "./quest-pictures";
 
 const WOOD = "#b8793f";
 const WOOD_DARK = "#7a4a22";
@@ -1320,6 +1320,34 @@ function Shape({ id }: { id: WorkshopPicture }) {
     case "pump-alone":
     case "krankenakte":
     case "weight-chart":
+    // Dec 7 — Visit 13 (rasters via RASTER_PICTURES; drawings in quest-pictures.tsx)
+    case "p01-briefing":
+    case "p02-hand-and-flipper":
+    case "p03-training":
+    case "p04-rosa-shop":
+    case "p05-beach-patrol":
+    case "p06-dive-test":
+    case "p07-quest-complete":
+    case "p08-cliffhanger":
+    case "photo-loggerhead-flipper":
+    case "photo-plastic-bag":
+    case "photo-turtle-fishing-line":
+    case "photo-ghost-net":
+    case "photo-loggerhead-diving":
+    case "photo-rehab-pool":
+    case "diagram-hand-flipper":
+    case "diagram-flipper-count":
+    case "fist-vs-hand":
+    case "act-swim":
+    case "act-sleep":
+    case "act-eat":
+    case "pond-4m":
+    case "plan-week":
+    case "zehner-bundles":
+    case "stopwatch":
+    case "kasse-17":
+    case "shelf-guantes":
+    case "logbook-dives":
       return <QuestShape id={id} />;
     default: {
       // Exhaustive on purpose: a picture id in WORKSHOP_PICTURES without a drawing no longer compiles. It used to draw nothing.
@@ -1503,6 +1531,7 @@ const RASTER_PICTURES: Partial<Record<WorkshopPicture, StaticImageData | string>
   "liked-seeds": cozyFoodSeeds,
   // Dec 3 — Santiago Visit 12: the six photos (credits in QUEST_PHOTO_CREDITS, shown under the photo in the quest scene).
   ...(QUEST_PHOTOS as Partial<Record<WorkshopPicture, StaticImageData>>),
+  ...(COMIC_ART as Partial<Record<WorkshopPicture, StaticImageData>>),
 };
 const srcOf = (a: StaticImageData | string) => (typeof a === "string" ? a : a.src);
 

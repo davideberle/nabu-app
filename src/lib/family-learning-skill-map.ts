@@ -240,6 +240,17 @@ const SANTIAGO_MAP: Record<string, ObjectiveMapping> = {
   "weight-chart-difference": notASkill("Reading a weight chart and finding the difference — no ladder row yet; shown in the visit report."),
   "language-es-bomba-retrieval": row("s-es-speak", "warmup", "A1"),
   "writing-two-sentences-task": row("s-de-write-meaning"),
+  // Dec 7 (Visit 13 «Die Flosse heilt», quest frame round 2): reviewed 2026-12-07 by the builder — Nabu to confirm at release.
+  "discover-count-flipper-bones": notASkill("Counting the finger bones in a flipper diagram — a science observation (discover), not a ladder skill."),
+  "reasoning-flipper-shape": notASkill("His «Warum?» about the flat flipper — judged only by reviewed reason words; shown in the visit report («begründet» / «ohne Begründung»)."),
+  "reasoning-line-tightens": notASkill("His «Warum?» about the fishing line — judged only by reviewed reason words; shown in the visit report."),
+  "listening-es-questions-es": row("s-es-listen", "task", "Pre-A1"),
+  "multiplication-weeks-days": row("s-multiply", "fresh"),
+  "place-value-multiply-tens": row("s-multiply", "fresh"),
+  "multiplication-tens-lengths": row("s-multiply", "fresh"),
+  "money-multiply-add-subtract": row("s-multiply", "fresh"),
+  "time-minutes-seconds": row("s-multiply", "fresh"),
+  "time-compare-min-s": notASkill("Comparing dive times with 2 minutes in the dive logbook — no ladder row yet; shown in the visit report."),
   // Typing has its own block (course lesson, accuracy, speed); the mission block is the drill itself.
   "typing-motor-practice": notASkill("Typing block — shown in the typing section (lesson, accuracy, speed), not as a ladder row."),
   story: notASkill(STORY_BEAT),

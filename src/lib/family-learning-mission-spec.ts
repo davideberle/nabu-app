@@ -60,6 +60,8 @@ export type MissionQuestion = {
   picture?: string;
   /** Isabel's workshop: one picture per option (option text → picture id); the options are answered by tapping the picture. */
   pictures?: Record<string, string>;
+  /** Dec 7 (Visit 13): a question in Spanish/English — its reviewed German, shown only behind «Was heisst das?» (recorded help). */
+  de?: { prompt: string; retryHint?: string; options?: Record<string, string> };
 };
 
 export type MissionField = { key: string; label: string; answer: number };
@@ -73,6 +75,8 @@ export type MissionRepairWord = {
   spellingNote: string;
   /** Reviewed misspellings that map to this word regardless of edit distance. */
   misspellings?: string[];
+  /** Dec 7 (Visit 13): the spelling note's German when the note is in the scene's language (behind «Was heisst das?»). */
+  spellingNoteDe?: string;
 };
 
 export type MissionProduce = {
@@ -99,6 +103,12 @@ export type MissionProduce = {
   modelled?: string[];
   /** Quest frame (Dec 3): the character stays in her language — German or mixed words are recast (reviewed glossary). */
   recast?: import("./family-learning-quest.ts").RecastSpec;
+  /** Dec 7 (Visit 13): the reviewed German of the instruction and the lines, only behind «Was heisst das?». */
+  de?: { instruction: string; feedback: { distractor: string; unclear: string; lexical: string }; nearMiss?: string };
+  /** Dec 7 (Visit 13, BUILD-BRIEF A5): his sentence also goes to the character live (purpose `character`); the app still scores. */
+  live?: boolean;
+  /** Dec 7: pictured words beside the request (word → picture id), e.g. the new word and the recalled one. */
+  pictures?: Record<string, string>;
 };
 
 /** Content v6: an exact quantity picture (`total` objects in containers of `perGroup`); numbers come from the data, never from art. */
@@ -179,6 +189,8 @@ export type MissionPart = {
   known?: number[];
   /** Quest frame: the answer is counted on this picture (no numbers needed on the screen). */
   counted?: string;
+  /** Dec 7 (Visit 13): a question in a Spanish scene — its reviewed German, only behind «Was heisst das?». `hints` by hint id. */
+  de?: { question: string; recheck: string; stuck: string; teach: string; hints?: Record<string, string | { prompt: string; correct: string; wrong: string }> };
 };
 
 /**
@@ -213,6 +225,13 @@ export type MissionSolve = {
    * Unscored (a self-report, recorded as support), never a hint for an open part.
    */
   methods?: { after: string; prompt: string; options: { id: string; label: string }[] };
+  /** Dec 7 (Visit 13): the facts' reviewed German in a Spanish scene (same order), only behind «Was heisst das?». */
+  factsDe?: string[];
+  /**
+   * Dec 7 (Visit 13, BUILD-BRIEF A7): discover first — he drags `groups × per` bundles of `unit` from a pile into `groups` boxes
+   * (mouse, snapping); the questions open once every box is full. Recorded (support «bundles», not help).
+   */
+  bundles?: { groups: number; per: number; unit: string };
 };
 
 /** Content v6: one own German sentence with the existing mechanical spacing review (D-W1). */
@@ -338,6 +357,11 @@ export const WORKSHOP_PICTURES = [
   "place-value-4000", "scale-4060", "bowls-7", "bowls-3", "shop-bags", "kasse", "feed-morning", "feed-evening", "feed-night",
   "crab-pieces", "crab-whole", "crab-cooked", "leftovers-out", "leftovers-in", "leftovers-tomorrow", "leftovers-bin", "notebook",
   "bowl-more", "pump-alone", "krankenakte", "weight-chart",
+  // Dec 7 — Santiago Visit 13 «Die Flosse heilt» (comic panels and photos are webp; the rest is drawn in code)
+  "p01-briefing", "p02-hand-and-flipper", "p03-training", "p04-rosa-shop", "p05-beach-patrol", "p06-dive-test", "p07-quest-complete", "p08-cliffhanger",
+  "photo-loggerhead-flipper", "photo-plastic-bag", "photo-turtle-fishing-line", "photo-ghost-net", "photo-loggerhead-diving", "photo-rehab-pool",
+  "diagram-hand-flipper", "diagram-flipper-count", "fist-vs-hand", "act-swim", "act-sleep", "act-eat", "pond-4m", "plan-week",
+  "zehner-bundles", "stopwatch", "kasse-17", "shelf-guantes", "logbook-dives",
 ] as const;
 export type WorkshopPicture = (typeof WORKSHOP_PICTURES)[number];
 
@@ -466,6 +490,19 @@ export type MissionStep = {
   talk?: import("./family-learning-quest.ts").ReasonSpec;
   /** Supplies granted when the step ends (any outcome that lets the mission continue). */
   supplies?: Record<string, number>;
+  /** Dec 7 (Visit 13, BUILD-BRIEF A1): the story beat as one big comic panel; the app draws a bubble for every intro line. */
+  comic?: import("./family-learning-comic.ts").ComicSpec;
+  /** Dec 7: the character is here away from home — on the radio (Dr. Mateo at the pond) or going along (Herr Baumann at the beach). */
+  away?: "radio" | "trip";
+  /** Dec 7: discover — find the thing in the photo (a click on one of the target areas, in % of the photo). */
+  spot?: { picture: string; prompt: string; targets: { x: number; y: number; w: number; h: number }[]; miss: string; found: string; maxTries: number };
+  /** Dec 7 (BUILD-BRIEF A8): the dive logbook of the living scene (each dive plays in the pond; `diveMin` seconds count). */
+  dives?: { label: string; seconds: number }[];
+  diveMin?: number;
+  /** Dec 7 (teacher pass): what a shop shelf picture shows against what the task needs (content check: shown ≥ 2 × needed). */
+  shelf?: Record<string, { shown: number; needed: number }>;
+  /** Dec 7: a second picture beside the step's picture (a real photo next to a diagram). */
+  photo?: string;
 };
 
 export type MissionWorldChange = {
@@ -610,9 +647,11 @@ export const EXPECTED_MISSION_IDS_V10: readonly string[] = [...EXPECTED_MISSION_
 export const EXPECTED_MISSION_STEP_IDS_FILL: readonly string[] = ["F1-POND", "F1R-RADIO", "F2-AROUND", "F2C-STONES", "F2S-PIEDRAS", "F3-TANK", "F3E-BARREL", "F3H-SUMMER", "F4-MATEO", "F4E-DIEZ", "F4H-LATER", "F5-LITERS", "F5E-TWO", "F5H-LATER", "F6-BUCKETS", "F6E-BUCKETS-SMALL", "F6H-BIG-BUCKET", "F7-BOMBA", "F7J-SPOT", "F8-PUMP", "F8E-PUMP-SHORT", "F8H-PUMP-LATER", "F9-JUNE", "F9H-NET", "F10-TYPING", "F11-JOURNAL", "F12-END"];
 export const EXPECTED_MISSION_IDS_V11: readonly string[] = [...EXPECTED_MISSION_IDS_V10, "MISSION-FLIP-FOOD"];
 export const EXPECTED_MISSION_STEP_IDS_FLIP: readonly string[] = ["Q1-BRIEFING", "Q2-ARTEN", "Q2-PANZER", "Q2-KOPF", "Q2-GRAS", "Q3-PLATES", "Q3E-PLATES-HELP", "Q3H-GREEN", "Q4-FOOD", "Q5-PLASTIC", "Q5H-WHY", "Q5T-PLASTIK", "Q6-NULLEN", "Q6-GRAMS", "Q6E-KILO", "Q6H-SCALE", "Q7T-STATION", "Q7-MATEO", "Q7-DAY", "Q7E-DAY-TWO", "Q7H-FIVE", "Q8-WEEK", "Q8E-THREE", "Q8H-TWO-WEEKS", "Q9-BAGS", "Q9E-BAGS-SMALL", "Q10-ROSA", "Q11-KASSE", "Q11E-KASSE-TWO", "Q12-JUNE", "Q12E-ONE", "Q12H-NOTE", "Q13-CHART", "Q13E-CHART-FOUR", "Q13H-WEEKS", "Q14-BOMBA", "Q15-TYPING", "Q16-AKTE", "Q17-DONE"];
-export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-FLIP-FOOD": EXPECTED_MISSION_STEP_IDS_FLIP, "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
+export const EXPECTED_MISSION_IDS_V12: readonly string[] = [...EXPECTED_MISSION_IDS_V11, "MISSION-FLIP-FLOSSE"];
+export const EXPECTED_MISSION_STEP_IDS_FLOSSE: readonly string[] = ["D0-TYPING", "D1-BRIEFING", "D2-HAND", "D2-FINGERS", "D2E-COUNT", "D2H-LONGEST", "D3-PADDLE", "D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW", "D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN", "D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH", "D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST", "D14-AKTE", "D15-DONE"];
+export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-FLIP-FLOSSE": EXPECTED_MISSION_STEP_IDS_FLOSSE, "MISSION-FLIP-FOOD": EXPECTED_MISSION_STEP_IDS_FLIP, "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
 /** Every known mission step id (closed telemetry vocabulary). */
-export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL, ...EXPECTED_MISSION_STEP_IDS_FLIP];
+export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL, ...EXPECTED_MISSION_STEP_IDS_FLIP, ...EXPECTED_MISSION_STEP_IDS_FLOSSE];
 
 function normalize(value: string): string {
   return value.toLowerCase().normalize("NFC").replace(/[.,!?;:¡¿"'’]/g, " ").replace(/\s+/g, " ").trim();
@@ -648,7 +687,7 @@ export function checkMissions(raw: unknown, problems: string[], contentVersion =
     problems.push("missions: list required from content version 5");
     return;
   }
-  const expectedIds = contentVersion >= 11 ? EXPECTED_MISSION_IDS_V11 : contentVersion >= 10 ? EXPECTED_MISSION_IDS_V10 : contentVersion >= 9 ? EXPECTED_MISSION_IDS_V9 : contentVersion >= 8 ? EXPECTED_MISSION_IDS_V8 : contentVersion >= 7 ? EXPECTED_MISSION_IDS_V7 : contentVersion >= 6 ? EXPECTED_MISSION_IDS_V6 : EXPECTED_MISSION_IDS_V5;
+  const expectedIds = contentVersion >= 12 ? EXPECTED_MISSION_IDS_V12 : contentVersion >= 11 ? EXPECTED_MISSION_IDS_V11 : contentVersion >= 10 ? EXPECTED_MISSION_IDS_V10 : contentVersion >= 9 ? EXPECTED_MISSION_IDS_V9 : contentVersion >= 8 ? EXPECTED_MISSION_IDS_V8 : contentVersion >= 7 ? EXPECTED_MISSION_IDS_V7 : contentVersion >= 6 ? EXPECTED_MISSION_IDS_V6 : EXPECTED_MISSION_IDS_V5;
   const ids = raw.map((m) => (isRecord(m) && typeof m.id === "string" ? m.id : "?"));
   const missing = expectedIds.filter((id) => !ids.includes(id));
   const extra = ids.filter((id) => !expectedIds.includes(id));
@@ -768,7 +807,9 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
         if (s.kind === "listen" && t && t.language !== "de" && !str(t.de)) problems.push(`${sl}: a foreign-language listening text needs its reviewed German translation (recorded support)`);
         if (!questions.length) problems.push(`${sl}: at least one question`);
         for (const q of questions) {
-          if (!isRecord(q) || !str(q.id) || !str(q.prompt) || !str(q.answer) || !str(q.retryHint) || (q.kind !== "pick" && q.kind !== "number")) {
+          // Dec 7 (Visit 13): the dive logbook marks several dives (`multi`, answer = the right ones in option order, joined by «|»).
+          const multiOk = q !== null && isRecord(q) && q.kind === "multi" && Array.isArray(s.dives) && Array.isArray(q.options) && String(q.answer).split("|").every((a) => (q.options as unknown[]).includes(a));
+          if (!isRecord(q) || !str(q.id) || !str(q.prompt) || !str(q.answer) || !str(q.retryHint) || (q.kind !== "pick" && q.kind !== "number" && !multiOk)) {
             problems.push(`${sl}: malformed question`);
             continue;
           }
@@ -898,7 +939,8 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
   } else if (mapMission) {
     // Map missions (content v7): the walkable island between clear task scenes — reviewed problems, a judgment, one own sentence.
     if (solves < 2) problems.push(`${label}: a map mission needs at least two reviewed problems`);
-    if (decides < 1) problems.push(`${label}: a map mission needs at least one judgment (decide)`);
+    // Dec 7 (frame 2): a «Warum?» conversation (talk step, the app judges his reason) is the judgment of a frame-2 quest.
+    if (decides < 1 && !(isRecord(m.quest) && m.quest.frame === 2 && steps.some((s) => isRecord(s) && s.kind === "talk"))) problems.push(`${label}: a map mission needs at least one judgment (decide)`);
     if (!steps.some((s) => isRecord(s) && s.kind === "write")) problems.push(`${label}: a map mission needs its own sentence`);
     if (places.filter((p) => isRecord(p) && p.kind === "place").length < 3) problems.push(`${label}: a map mission walks between at least three places`);
     const r = isRecord(m.rules) ? m.rules : null;
