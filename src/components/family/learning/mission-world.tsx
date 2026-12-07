@@ -924,7 +924,7 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
         <div className="grid gap-3" data-testid="scene-frame2">
           {active.comic ? (
             <>
-              <ComicPanel comic={active.comic} lines={active.intro} characters={mission.characters} shown={finished ? active.intro.length : seq.shown} speaking={!finished && seq.speaking} maxH={storyLike ? "58vh" : "34vh"} />
+              <ComicPanel comic={active.comic} lines={active.intro} characters={mission.characters} shown={finished ? active.intro.length : seq.shown} speaking={!finished && seq.speaking} maxH={storyLike ? "58vh" : `${active.comic.maxH ?? 34}vh`} />
               <div className="flex items-center justify-end gap-2">
                 {!finished ? <button type="button" onClick={seq.replay} disabled={seq.speaking} className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-base font-semibold disabled:opacity-50" style={{ background: "#e7efd9" }} data-testid="scene-line-replay">🔊 Nochmal</button> : null}
                 {finished || locked ? null : <button type="button" onClick={() => void act({ a: "leave" })} className="inline-flex h-11 w-11 items-center justify-center rounded-full border-2 bg-white text-xl font-bold" aria-label="Zurück zur Insel" data-testid="scene-back">←</button>}

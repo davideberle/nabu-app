@@ -110,7 +110,7 @@ const steps = [
     id: "D4-RADIO", version: 1, kind: "listen", title: "Funkspruch", place: "pond", character: V, away: "radio", requires: ["D3-PADDLE"], required: true, objective: "listening-es-questions-es",
     intro: [es(V, "¡Hola! Aquí el doctor Mateo, por radio. Escucha bien.", "Hallo! Hier ist Doktor Mateo, über Funk. Hör gut zu.")],
     done: [es(V, "¡Muy bien! Tres semanas de ejercicio.", "Sehr gut! Drei Wochen Training.")],
-    comic: { panel: "p01-briefing", crop: THIRD(2), bubbles: [{ line: 0, x: 3, y: 4, w: 46, tail: "right" }] },
+    comic: { panel: "p01-briefing", crop: THIRD(2), maxH: 46, bubbles: [{ line: 0, x: 3, y: 2, w: 94, tail: "down", tx: 62 }] },
     adaptive: { skill: "es-listen-flipper", level: "normal" },
     doneBy: { taught: [es(V, "Gracias. Lo escuchamos otra vez otro día.", "Danke. Wir hören es an einem anderen Tag noch einmal.")] },
     text: { language: "es", body: "Flip tenía hilo de pescar en la aleta. El hilo apretaba mucho. Ahora necesita ejercicio: nadar todos los días, tres semanas.", de: "Flip hatte eine Angelschnur an der Flosse. Die Schnur hat sehr fest gedrückt. Jetzt braucht er Training: jeden Tag schwimmen, drei Wochen lang." },

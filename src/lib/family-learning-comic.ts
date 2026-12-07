@@ -20,7 +20,7 @@ export type BubbleTail = "left" | "right" | "down" | "up" | "radio";
 export type ComicBubble = { line: number; x: number; y: number; tail: BubbleTail; /** width in % of the picture (default 34). */ w?: number; /** where the tail sits along the bubble (% of its width; default near the start). */ tx?: number };
 /** A crop of a multi-panel picture (in % of the picture). */
 export type ComicCrop = { x: number; y: number; w: number; h: number };
-export type ComicSpec = { panel: string; crop?: ComicCrop | null; bubbles: ComicBubble[] };
+export type ComicSpec = { panel: string; crop?: ComicCrop | null; bubbles: ComicBubble[]; /** the panel's height on a task screen in vh (a tall crop needs more room for its bubble). */ maxH?: number };
 
 /** The comic panels the app has (text-free pictures; bubbles are drawn by the app). `cells` = sub-panels, left to right. */
 export const COMIC_PANELS: Readonly<Record<string, { width: number; height: number; cells: number }>> = {
