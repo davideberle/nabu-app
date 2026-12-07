@@ -19,7 +19,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MissionActiveView, MissionView } from "@/lib/family-learning-mission";
 import type { ComicSpec } from "@/lib/family-learning-comic";
-import { COMIC_PANELS, diveCounts } from "@/lib/family-learning-comic";
+import { COMIC_PANELS, diveColours } from "@/lib/family-learning-comic";
 import { useStorySpeech } from "./narration";
 import { characterPortrait } from "./mission-world";
 import { COMIC_ART, QUEST_PHOTO_CREDITS, QUEST_PHOTOS, QuestPicture } from "./quest-pictures";
@@ -483,7 +483,7 @@ function DiveTurtle({ x, y, angle }: { x: number; y: number; angle: number }) {
 }
 
 /** The pond cross-section; `playing` = the dive now running (index), `t` = 0…1 of its animation. */
-function DivePond({ dives, min, playing, t, results }: { dives: readonly { label: string; seconds: number }[]; min: number; playing: number | null; t: number; results: Record<number, boolean> }) {
+function DivePond({ dives, playing, t, colours }: { dives: readonly { label: string; seconds: number }[]; playing: number | null; t: number; /** gold / grey once his marks are committed; null = neutral (no signal). */ colours: ("gold" | "grey" | null)[] }) {
   const dive = playing !== null ? dives[playing] : null;
   // down 0–0.22, at the bottom 0.22–0.78, up 0.78–1
   const depth = !dive ? 0 : t < 0.22 ? t / 0.22 : t < 0.78 ? 1 : 1 - (t - 0.78) / 0.22;
@@ -491,7 +491,6 @@ function DivePond({ dives, min, playing, t, results }: { dives: readonly { label
   const y = 120 + depth * 170;
   const x = 300 + depth * 120 + Math.sin(t * Math.PI * 4) * 6;
   const angle = !dive ? 0 : t < 0.22 ? 35 : t < 0.78 ? 0 : -35;
-  const over = clock >= min;
   return (
     <svg viewBox="0 0 900 380" className="mx-auto block h-auto rounded-2xl" style={{ border: "4px solid #1d1d1d", width: "min(100%, calc(40vh * 2.37))" }} role="img" aria-label="Der Teich im Schnitt: Flip taucht" data-testid="dive-pond" data-playing={playing ?? ""} data-clock={Math.round(clock)}>
       <defs>
@@ -518,13 +517,14 @@ function DivePond({ dives, min, playing, t, results }: { dives: readonly { label
         {Array.from({ length: 12 }, (_, i) => <line key={i} x1={0} y1={-62} x2={0} y2={i % 3 === 0 ? -50 : -55} stroke="#1d1d1d" strokeWidth={2.4} transform={`rotate(${i * 30})`} />)}
         <line x1={0} y1={0} x2={0} y2={-58} stroke="#c0503d" strokeWidth={4} strokeLinecap="round" transform={`rotate(${(clock % 60) * 6})`} />
         <circle r={6} fill="#1d1d1d" />
-        <rect x={-46} y={14} width={92} height={36} rx={8} fill={over ? "#e6b422" : "#203038"} />
-        <text x={0} y={41} textAnchor="middle" fontSize={28} fontWeight={700} fill={over ? "#3b2f05" : "#9df29a"} data-testid="dive-clock">{fmt(clock)}</text>
+        <rect x={-46} y={14} width={92} height={36} rx={8} fill="#203038" />
+        <text x={0} y={41} textAnchor="middle" fontSize={28} fontWeight={700} fill="#9df29a" data-testid="dive-clock">{fmt(clock)}</text>
       </g>
       {dive ? <text x={450} y={40} textAnchor="middle" fontSize={26} fontWeight={700} fill="#1d3d4d" fontFamily={COMIC_FONT}>{dive.label}</text> : null}
       {/* the five dives as chips: gold = at least 2 minutes, grey = shorter (shown once the dive has played) */}
       {dives.map((d, i) => {
-        const r = results[i];
+        const c = colours[i] ?? null;
+        const r = c === null ? undefined : c === "gold";
         return (
           <g key={d.label} transform={`translate(${250 + i * 120} 356)`} data-testid={`dive-chip-${i + 1}`} data-result={r === undefined ? "" : r ? "gold" : "grey"}>
             <rect x={-52} y={-18} width={104} height={30} rx={15} fill={r === undefined ? "#ffffff" : r ? "#e6b422" : "#b9b9b9"} stroke="#1d1d1d" strokeWidth={2} />
@@ -557,7 +557,6 @@ export function DiveTest({ active, busy, act }: { active: MissionActiveView; bus
   const passQ = active.questions.find((q) => q.kind === "pick") ?? null;
   const resolvedMarks = marksQ && marksQ.status !== "open" ? (marksQ.resolved ?? "").split("|").filter(Boolean) : null;
   const [marked, setMarked] = useState<string[]>([]);
-  const [results, setResults] = useState<Record<number, boolean>>({});
   const [playing, setPlaying] = useState<number | null>(null);
   const [t, setT] = useState(0);
   const queue = useRef<number[]>([]);
@@ -570,7 +569,6 @@ export function DiveTest({ active, busy, act }: { active: MissionActiveView; bus
       setT(p);
       if (p < 1) raf.current = requestAnimationFrame(tick);
       else {
-        setResults((r) => ({ ...r, [i]: diveCounts(dives[i].seconds, min) }));
         const nx = queue.current.shift();
         if (nx !== undefined) start(nx);
         else {
@@ -600,16 +598,20 @@ export function DiveTest({ active, busy, act }: { active: MissionActiveView; bus
     play(i);
   };
   // After the marks are answered (or shown), every dive of the logbook shows its colour.
-  const shownResults = resolvedMarks ? Object.fromEntries(dives.map((d, i) => [i, diveCounts(d.seconds, min)])) : results;
+  // Dec 7 (review): no colour and no correctness signal before «Fertig markiert»; then all five at once (or from the start in
+  // the later «Hat Flip bestanden?» step, which is already judged).
+  const revealed = !!resolvedMarks || !!active.diveReveal;
+  const colours = diveColours(dives, min, revealed);
+  const shownResults: Record<number, boolean> = Object.fromEntries(colours.map((c, i) => [i, c]).filter(([, c]) => c !== null).map(([i, c]) => [i, c === "gold"]));
   const still = (
     <div className="grid gap-2" data-testid="dive-still">
       <PanelPicture panel="p06-dive-test" crop={{ x: 0, y: 0, w: 50, h: 100 }} maxH="40vh" />
     </div>
   );
   return (
-    <div className="grid gap-4" data-testid="dive-test" data-playing={playing ?? ""}>
+    <div className="grid gap-4" data-testid="dive-test" data-playing={playing ?? ""} data-revealed={revealed ? "true" : "false"}>
       <SceneBoundary fallback={still}>
-        <DivePond dives={dives} min={min} playing={playing} t={t} results={shownResults} />
+        <DivePond dives={dives} playing={playing} t={t} colours={colours} />
       </SceneBoundary>
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-2 rounded-2xl p-4" style={{ background: "#f6efdf", border: "2px solid #c9b28c" }} data-testid="dive-logbook">
@@ -618,9 +620,9 @@ export function DiveTest({ active, busy, act }: { active: MissionActiveView; bus
             const on = resolvedMarks ? resolvedMarks.includes(d.label) : marked.includes(d.label);
             const r = shownResults[i];
             return (
-              <button key={d.label} type="button" className="flex items-center justify-between gap-3 rounded-xl border-2 px-3 py-2 text-left text-xl" style={{ borderColor: on ? "#215c60" : "#d9c6aa", background: r === undefined ? "white" : r ? "#fbefc4" : "#ececec" }} disabled={!!resolvedMarks || busy} onClick={() => toggle(d.label, i)} aria-pressed={on} data-testid={`dive-mark-${i + 1}`}>
+              <button key={d.label} type="button" className="flex items-center justify-between gap-3 rounded-xl border-2 px-3 py-2 text-left text-xl" style={{ borderColor: on ? "#215c60" : "#d9c6aa", background: r === undefined ? "white" : r ? "#fbefc4" : "#ececec" }} disabled={!!resolvedMarks || !marksQ || busy} onClick={() => toggle(d.label, i)} aria-pressed={on} data-testid={`dive-mark-${i + 1}`} data-result={r === undefined ? "" : r ? "gold" : "grey"}>
                 <span className="inline-flex items-center gap-2">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-md border-2 text-base font-bold" style={{ borderColor: "#215c60", background: on ? "#215c60" : "white", color: "white" }} aria-hidden>{on ? "✓" : ""}</span>
+                  {marksQ ? <span className="inline-flex h-7 w-7 items-center justify-center rounded-md border-2 text-base font-bold" style={{ borderColor: "#215c60", background: on ? "#215c60" : "white", color: "white" }} aria-hidden>{on ? "✓" : ""}</span> : <span aria-hidden className="inline-block h-4 w-4 rounded-full" style={{ background: r ? "#e6b422" : "#b9b9b9" }} />}
                   {d.label}
                 </span>
                 <span className="font-mono font-semibold">{Math.floor(d.seconds / 60)} min {d.seconds % 60} s</span>
@@ -642,7 +644,7 @@ export function DiveTest({ active, busy, act }: { active: MissionActiveView; bus
               {marksQ.hint ? <p className="rounded-xl px-3 py-2 text-lg" style={{ background: "#fff3c4" }} data-testid="dive-hint">{marksQ.hint}</p> : null}
             </div>
           ) : null}
-          {passQ && marksQ && marksQ.status !== "open" ? (
+          {passQ && (!marksQ || marksQ.status !== "open") ? (
             <div className="grid gap-2" data-testid={`question-${passQ.id}`} data-status={passQ.status}>
               <p className="text-xl font-semibold">{passQ.prompt}</p>
               {passQ.status === "open" ? (

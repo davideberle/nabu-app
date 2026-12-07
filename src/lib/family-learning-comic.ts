@@ -244,6 +244,15 @@ export function passedInRow(dives: readonly { seconds: number }[], min: number, 
   return false;
 }
 
+/**
+ * Dec 7 (review): what the dive scene may show. Before his marks are committed every dive is neutral (null) — a dive he marks
+ * may play, but no colour and no stopwatch signal says whether it counts. Once committed (or in a later step that is already
+ * judged), every dive is gold (≥ min) or grey.
+ */
+export function diveColours(dives: readonly { seconds: number }[], min: number, revealed: boolean): ("gold" | "grey" | null)[] {
+  return dives.map((d) => (revealed ? (diveCounts(d.seconds, min) ? "gold" : "grey") : null));
+}
+
 /** Is the click (in % of the photo) on one of the target areas? */
 export function spotHit(targets: readonly { x: number; y: number; w: number; h: number }[], x: number, y: number): boolean {
   return targets.some((t) => x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h);

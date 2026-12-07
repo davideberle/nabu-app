@@ -12,7 +12,7 @@ import { buildParentReview, visitLabel } from "./family-learning-summary.ts";
 import { checkQuestionNumbers, evaluateCalc } from "./family-learning-question-numbers.ts";
 import { checkWritingTask } from "./family-learning-writing-task.ts";
 import { looksSpanish, placeWish, questLines, questView, recastLine, type QuestDef, type RecastSpec } from "./family-learning-quest.ts";
-import { checkOneLanguage, COMIC_PANELS, COMIC_PHOTO_CREDITS, diveCounts, looksGerman, nextInObjective, passedInRow, spotHit, stepTextPairs } from "./family-learning-comic.ts";
+import { checkOneLanguage, COMIC_PANELS, COMIC_PHOTO_CREDITS, diveColours, diveCounts, looksGerman, nextInObjective, passedInRow, spotHit, stepTextPairs } from "./family-learning-comic.ts";
 import { talkContext, talkPage, talkStateOf } from "./family-learning-nokt-talk.ts";
 import { storyCatalog, catalogKey } from "./family-learning-narration.ts";
 import { resolveObjective } from "./family-learning-skill-map.ts";
@@ -352,6 +352,44 @@ describe("A7 bundle drag; A8 the dive scene; A9 no map trips inside an objective
     deepEqual(buildMissionView(s, s12, "v14")!.active!.questions[0].options, dives.map((d) => d.label), "no shuffle in a logbook");
     const frame = src("components/family/learning/comic-frame.tsx");
     ok(/const DIVE_MS = 4000/.test(frame) && /SceneBoundary fallback=\{still\}/.test(frame));
+  });
+  it("(Dec 7 review) no colour or correctness signal before «Fertig markiert»; then all five at once; one committed answer", () => {
+    const dives = st("D13-LOGBOOK").dives!;
+    // The rule: neutral until revealed, then gold (≥ 2:00) or grey for every dive.
+    deepEqual(diveColours(dives, 120, false), [null, null, null, null, null]);
+    deepEqual(diveColours(dives, 120, true), ["grey", "gold", "gold", "gold", "grey"]);
+    // The screen has no other way to colour a dive or the stopwatch: colours come only from that rule, revealed only by his
+    // committed marks (or the later, already judged step).
+    const frame = src("components/family/learning/comic-frame.tsx");
+    ok(!/diveCounts\(/.test(frame), "the scene never judges a dive itself");
+    ok(/const revealed = !!resolvedMarks \|\| !!active\.diveReveal;/.test(frame));
+    ok(/const colours = diveColours\(dives, min, revealed\);/.test(frame));
+    ok(!/clock >= min|over \?/.test(frame), "the stopwatch never turns gold");
+    ok(/fill="#9df29a" data-testid="dive-clock"/.test(frame));
+    // Before the marks are committed the view carries nothing that says which dives count.
+    const env = makeEnv13();
+    let s = walkVisit13("right", env, { until: "D13-LOGBOOK" }).state;
+    s = applyLearningOp(s, { op: "mission", action: { a: "open", step: "D13-LOGBOOK" } }, env).state;
+    const before = buildMissionView(s, s12, "v14")!.active!;
+    equal(before.diveReveal, false);
+    equal(before.questions.find((q) => q.id === "marks")!.resolved, undefined);
+    equal(before.questions.find((q) => q.id === "marks")!.shownAnswer, null);
+    ok(!before.questions.some((q) => q.id === "passed"), "«Hat Flip bestanden?» is not on this screen");
+    // One committed answer: a wrong set is judged at once (no second try after the colours), the easier version follows.
+    s = applyLearningOp(s, { op: "mission", action: { a: "answer-question", step: "D13-LOGBOOK", question: "marks", value: "Tauchgang 2|Tauchgang 5" } }, env).state;
+    const after = buildMissionView(s, s12, "v14")!.active!;
+    equal(after.questions[0].status, "given");
+    equal(after.questions[0].resolved, "Tauchgang 2|Tauchgang 3|Tauchgang 4");
+    const st2 = stepStatuses(flosse, s.missions![flosse.id]);
+    equal(st2["D13-LOGBOOK"], "taught");
+    equal(st2["D13E-SECONDS"], "available", "a wrong set gets the easier version (1 min 30 s → 90 s)");
+    equal(st2["D13H-LONGEST"], "not-needed");
+    equal(st2["D13P-PASSED"], "locked", "«Hat Flip bestanden?» only after the easier version");
+    // The pass question: its own step after the marks, every dive already gold or grey there.
+    deepEqual(st("D13P-PASSED").requires, ["D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST"]);
+    equal(st("D13P-PASSED").diveReveal, true);
+    deepEqual(st("D14-AKTE").requires, ["D13P-PASSED"]);
+    ok(!/bestanden/.test([...st("D13-LOGBOOK").done, ...st("D13-LOGBOOK").doneBy!.taught!].map((l) => l.text).join(" ")), "the logbook's closing line does not give the pass answer away");
   });
   it("the map moves only pond → shop (objective 4) and beach → pond (objective 5); shop → beach is a scene cut; typing first", () => {
     for (const mode of ["right", "wrong", "mixed"] as const) {

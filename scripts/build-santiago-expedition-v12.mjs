@@ -331,16 +331,16 @@ const steps = [
       de(P, "Hier ist mein Logbuch. Ich lese vor: Tauchgang 1: 1 Minute 30. Tauchgang 2: 2 Minuten 10. Tauchgang 3: 2 Minuten 5. Tauchgang 4: 2 Minuten 40. Tauchgang 5: 1 Minute 55."),
       de(P, "Markier alle Tauchgänge, die mindestens 2 Minuten lang waren. Jeder, den du markierst, läuft im Teich ab."),
     ],
-    done: [de(P, "Drei Tauchgänge hintereinander über 2 Minuten: Flip hat den Tauchtest bestanden!")],
-    doneBy: { taught: [de(P, "Wir haben es zusammen angeschaut: Tauchgang 2, 3 und 4 waren lang genug. Flip hat bestanden.")] },
+    done: [de(P, "Jetzt siehst du es: Golden sind die Tauchgänge mit mindestens 2 Minuten.")],
+    doneBy: { taught: [de(P, "Wir haben es zusammen angeschaut: Tauchgang 2, 3 und 4 waren lang genug.")] },
     adaptive: { skill: "dives", level: "normal" },
     picture: "logbook-dives",
     dives: DIVES,
     diveMin: 120,
     text: { language: "de", body: "Herr Baumanns Logbuch. Tauchgang 1: 1 min 30 s. Tauchgang 2: 2 min 10 s. Tauchgang 3: 2 min 5 s. Tauchgang 4: 2 min 40 s. Tauchgang 5: 1 min 55 s." },
     questions: [
-      { id: "marks", prompt: "Welche Tauchgänge waren mindestens 2 Minuten lang?", kind: "multi", options: DIVES.map((d) => d.label), answer: "Tauchgang 2|Tauchgang 3|Tauchgang 4", retryHint: "Vergleich jede Zeit mit 2 min 0 s." },
-      { id: "passed", prompt: "Hat Flip bestanden? Er braucht drei Tauchgänge hintereinander.", kind: "pick", options: ["Ja, bestanden", "Nein, noch nicht"], answer: "Ja, bestanden", retryHint: "Schau auf die goldenen Tauchgänge: Sind drei direkt hintereinander?" },
+      // Dec 7 (review): one committed answer — the colours show only after «Fertig markiert», so a second try would be no test.
+      { id: "marks", prompt: "Welche Tauchgänge waren mindestens 2 Minuten lang?", kind: "multi", options: DIVES.map((d) => d.label), answer: "Tauchgang 2|Tauchgang 3|Tauchgang 4", retryHint: "Vergleich jede Zeit mit 2 min 0 s.", maxTries: 1 },
     ],
   },
   solve("D13E-SECONDS", "In Sekunden", "pond", P, ["D13-LOGBOOK"], [de(P, "Wir rechnen zuerst einen Tauchgang in Sekunden um: Tauchgang 1 dauerte 1 min 30 s.")], [de(P, "90 Sekunden. Das ist weniger als 120, also zählt er nicht.")], {
@@ -352,9 +352,25 @@ const steps = [
     parts: [part("mehr", "Wie viele Sekunden länger als 2 Minuten war er?", "s", 40, "(2 × 60 + 40) − 2 × 60", "Noch nicht ganz. Wie viel ist über die 2 Minuten hinaus?", [hint("D13H-mehr-H1", "2 min 40 s sind 2 Minuten und noch 40 s dazu.")], "2 min 40 s sind 160 s. 160 − 120 = 40 s.")],
   }, { objective: "time-compare-min-s", ...harder("D13-LOGBOOK", "dives"), picture: "logbook-dives" }),
 
+  // Dec 7 (review): «Hat Flip bestanden?» comes after the marks are judged (and after the easier or Profi version).
+  {
+    id: "D13P-PASSED", version: 1, kind: "read", title: "Bestanden?", place: "pond", character: P, requires: ["D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST"], required: true, objective: "time-compare-min-s",
+    intro: [de(P, "Jetzt die wichtigste Frage für Dr. Mateo.")],
+    done: [de(P, "Drei Tauchgänge hintereinander über 2 Minuten: Flip hat den Tauchtest bestanden!")],
+    doneBy: { taught: [de(P, "Tauchgang 2, 3 und 4 kamen direkt hintereinander. Flip hat bestanden.")] },
+    picture: "logbook-dives",
+    dives: DIVES,
+    diveMin: 120,
+    diveReveal: true,
+    text: { language: "de", body: "Herr Baumanns Logbuch. Tauchgang 1: 1 min 30 s. Tauchgang 2: 2 min 10 s. Tauchgang 3: 2 min 5 s. Tauchgang 4: 2 min 40 s. Tauchgang 5: 1 min 55 s." },
+    questions: [
+      { id: "passed", prompt: "Hat Flip bestanden? Er braucht drei Tauchgänge hintereinander.", kind: "pick", options: ["Ja, bestanden", "Nein, noch nicht"], answer: "Ja, bestanden", retryHint: "Schau auf die goldenen Tauchgänge: Sind drei direkt hintereinander?" },
+    ],
+  },
+
   // ---------------------------------------------------------------- 14–15 · Krankenakte, Quest abgeschlossen
   {
-    id: "D14-AKTE", version: 1, kind: "write", title: "Flips Krankenakte", place: "pond", character: P, requires: ["D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST"], required: true, objective: "writing-two-sentences-task",
+    id: "D14-AKTE", version: 1, kind: "write", title: "Flips Krankenakte", place: "pond", character: P, requires: ["D13P-PASSED"], required: true, objective: "writing-two-sentences-task",
     intro: [de(P, "Dr. Mateo will wissen, wie es Flip geht. Schreib zwei Sätze in Flips Krankenakte.")],
     done: [de(P, "Deine Sätze stehen jetzt in Flips Krankenakte. Dr. Mateo wird sie lesen.")],
     picture: "krankenakte",
@@ -445,7 +461,7 @@ const mission = {
       { id: "O2-WHAT", label: "Was ist passiert?", steps: ["D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW"], line: es(V, "Ahora sabemos qué pasó: el hilo de pescar. ¡Fuera el hilo!", "Jetzt wissen wir, was passiert ist: die Angelschnur. Weg mit der Schnur!"), panel: { panel: "p01-briefing", crop: THIRD(1), bubble: { x: 4, y: 3, w: 80 } } },
       { id: "O3-TRAIN", label: "Der Trainingsplan", steps: ["D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN"], line: es(V, "¡Flip nada mucho mejor! Ahora limpien la playa, así ninguna tortuga se enreda.", "Flip schwimmt viel besser! Jetzt putzt den Strand, damit sich keine Schildkröte mehr verfängt."), panel: { panel: "p03-training", crop: HALF(1), bubble: { x: 48, y: 3, w: 50 } } },
       { id: "O4-BEACH", label: "Strand-Patrouille", steps: ["D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH"], line: es(V, "¡La playa está limpia! Gracias.", "Der Strand ist sauber! Danke."), world: "W-GLOVES", panel: { panel: "p05-beach-patrol", crop: HALF(1), bubble: { x: 4, y: 3, w: 64 } } },
-      { id: "O5-DIVE", label: "Der Tauchtest", steps: ["D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST"], line: es(V, "¡Tres veces seguidas! Flip puede bucear otra vez.", "Dreimal hintereinander! Flip kann wieder tauchen."), panel: { panel: "p06-dive-test", crop: HALF(0), bubble: { x: 44, y: 3, w: 54 } } },
+      { id: "O5-DIVE", label: "Der Tauchtest", steps: ["D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST", "D13P-PASSED"], line: es(V, "¡Tres veces seguidas! Flip puede bucear otra vez.", "Dreimal hintereinander! Flip kann wieder tauchen."), panel: { panel: "p06-dive-test", crop: HALF(0), bubble: { x: 44, y: 3, w: 54 } } },
     ],
     reward: { taler: 10, items: ["Tiefes Trainingsbecken"], journal: "Seite 4 in Flips Krankenakte", world: "W-BASIN" },
     chapter: {

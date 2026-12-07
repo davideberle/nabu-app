@@ -1457,7 +1457,7 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
         qs.status = "correct";
         qs.evidence = evidence;
         if (q.fact) run.facts[q.fact.key] = { value: q.answer, label: q.fact.label, source: evidence === "independent" ? "answered" : "supported", at: env.nowIso };
-      } else if (tries.length + 1 >= def.rules.maxQuestionAttempts) {
+      } else if (tries.length + 1 >= (q.maxTries ?? def.rules.maxQuestionAttempts)) {
         // Tries used up: the answer is shown (recorded first) so the mission can continue — never credited.
         qs.status = "given";
         qs.evidence = "answer_exposed";
@@ -2450,6 +2450,8 @@ export type MissionActiveView = {
   /** Dec 7: the dive logbook of the living scene and the minimum that counts (seconds). */
   dives?: { label: string; seconds: number }[] | null;
   diveMin?: number | null;
+  /** Dec 7 (review): the dives are already judged — every dive shows its colour from the start. */
+  diveReveal?: boolean;
   /** Dec 7: pictured words beside a request (word → picture). */
   wordPictures?: Record<string, string> | null;
   /** Dec 7: his sentence also goes to the character live (the app still scores). */
@@ -2748,6 +2750,7 @@ function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: Mis
     if (step.dives) {
       out.dives = step.dives;
       out.diveMin = step.diveMin ?? null;
+      out.diveReveal = !!step.diveReveal;
     }
     if (step.produce?.pictures) out.wordPictures = step.produce.pictures;
     if (step.produce?.live) out.liveRequest = true;

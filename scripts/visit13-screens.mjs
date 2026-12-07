@@ -301,28 +301,52 @@ const points = {
     await open(page);
     await page.waitForSelector("[data-testid='dive-test']", { timeout: 20000 });
     await waitLines(page);
+    // Dec 7 review: while he marks, a dive plays but nothing says whether it counts.
+    const neutral = () => page.evaluate(() => ({
+      revealed: document.querySelector("[data-testid='dive-test']")?.getAttribute("data-revealed"),
+      chips: [1, 2, 3, 4, 5].map((i) => document.querySelector(`[data-testid='dive-chip-${i}']`)?.getAttribute("data-result")),
+      rows: [1, 2, 3, 4, 5].map((i) => document.querySelector(`[data-testid='dive-mark-${i}']`)?.getAttribute("data-result")),
+      clockFill: document.querySelector("[data-testid='dive-clock']")?.getAttribute("fill"),
+      gold: [...document.querySelectorAll("[data-testid='dive-test'] *")].some((e) => /e6b422|fbefc4/i.test(e.getAttribute("fill") ?? "") || /251, 239, 196|230, 180, 34/.test(getComputedStyle(e).backgroundColor)),
+    }));
     await press(sel(page, "[data-testid='dive-mark-2']"));
     await settle(1700);
     check("dive.plays", (await sel(page, "[data-testid='dive-test']").getAttribute("data-playing")) === "1");
     await shot(page, "13a-dive-mid");
     await settle(2800);
-    await press(sel(page, "[data-testid='dive-mark-3']"));
-    await press(sel(page, "[data-testid='dive-mark-4']"));
     await press(sel(page, "[data-testid='dive-mark-5']"));
     await page.waitForFunction(() => document.querySelector("[data-testid='dive-test']")?.getAttribute("data-playing") === "", null, { timeout: 30000 });
     await settle(300);
-    const res = await page.evaluate(() => [1, 2, 3, 4, 5].map((i) => document.querySelector(`[data-testid='dive-chip-${i}']`)?.getAttribute("data-result")));
-    check("dive.gold-and-grey", res[1] === "gold" && res[2] === "gold" && res[3] === "gold" && res[4] === "grey", res);
+    const n = await neutral();
+    check("dive.no-signal-before-submit", n.revealed === "false" && n.chips.every((x) => x === "") && n.rows.every((x) => x === "") && n.clockFill === "#9df29a" && !n.gold, n);
+    await shot(page, "13b-dive-marked-before-submit");
     await press(sel(page, "[data-testid='dive-mark-5']"));
+    await press(sel(page, "[data-testid='dive-mark-3']"));
+    await press(sel(page, "[data-testid='dive-mark-4']"));
+    await page.waitForFunction(() => document.querySelector("[data-testid='dive-test']")?.getAttribute("data-playing") === "", null, { timeout: 30000 });
     const d = saved(page);
     await press(sel(page, "[data-testid='dive-marks-send']"));
     await d;
-    await page.waitForSelector("[data-testid='question-passed']", { timeout: 10000 });
-    const d2 = saved(page);
-    await press(sel(page, "[data-testid='dive-pass-Ja, bestanden']"));
-    await d2;
     await settle(800);
-    await shot(page, "13b-dive-end", true);
+    const res = await page.evaluate(() => [1, 2, 3, 4, 5].map((i) => document.querySelector(`[data-testid='dive-chip-${i}']`)?.getAttribute("data-result")));
+    check("dive.all-five-after-submit", res.join(",") === "grey,gold,gold,gold,grey", res);
+    check("dive.no-pass-question-here", (await sel(page, "[data-testid='question-passed']").count()) === 0);
+    await shot(page, "13c-dive-after-submit", true);
+    await c.close();
+  },
+  async passed() {
+    const { c, page } = await newPage();
+    await open(page);
+    await page.waitForSelector("[data-testid='question-passed']", { timeout: 20000 });
+    await waitLines(page);
+    const res = await page.evaluate(() => [1, 2, 3, 4, 5].map((i) => document.querySelector(`[data-testid='dive-chip-${i}']`)?.getAttribute("data-result")));
+    check("passed.dives-judged", res.join(",") === "grey,gold,gold,gold,grey", res);
+    await shot(page, "13d-hat-flip-bestanden");
+    const d = saved(page);
+    await press(sel(page, "[data-testid='dive-pass-Ja, bestanden']"));
+    await d;
+    await settle(800);
+    await shot(page, "13e-bestanden", true);
     await c.close();
   },
   async write() {

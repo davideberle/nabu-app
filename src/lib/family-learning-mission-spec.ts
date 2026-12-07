@@ -62,6 +62,8 @@ export type MissionQuestion = {
   pictures?: Record<string, string>;
   /** Dec 7 (Visit 13): a question in Spanish/English — its reviewed German, shown only behind «Was heisst das?» (recorded help). */
   de?: { prompt: string; retryHint?: string; options?: Record<string, string> };
+  /** Dec 7 (review): tries before the answer is shown, when it differs from the mission rule (1 = one committed answer). */
+  maxTries?: number;
 };
 
 export type MissionField = { key: string; label: string; answer: number };
@@ -499,6 +501,8 @@ export type MissionStep = {
   /** Dec 7 (BUILD-BRIEF A8): the dive logbook of the living scene (each dive plays in the pond; `diveMin` seconds count). */
   dives?: { label: string; seconds: number }[];
   diveMin?: number;
+  /** Dec 7 (review): the dives are already judged (a later step): every dive shows gold or grey from the start. */
+  diveReveal?: boolean;
   /** Dec 7 (teacher pass): what a shop shelf picture shows against what the task needs (content check: shown ≥ 2 × needed). */
   shelf?: Record<string, { shown: number; needed: number }>;
   /** Dec 7: a second picture beside the step's picture (a real photo next to a diagram). */
@@ -648,7 +652,7 @@ export const EXPECTED_MISSION_STEP_IDS_FILL: readonly string[] = ["F1-POND", "F1
 export const EXPECTED_MISSION_IDS_V11: readonly string[] = [...EXPECTED_MISSION_IDS_V10, "MISSION-FLIP-FOOD"];
 export const EXPECTED_MISSION_STEP_IDS_FLIP: readonly string[] = ["Q1-BRIEFING", "Q2-ARTEN", "Q2-PANZER", "Q2-KOPF", "Q2-GRAS", "Q3-PLATES", "Q3E-PLATES-HELP", "Q3H-GREEN", "Q4-FOOD", "Q5-PLASTIC", "Q5H-WHY", "Q5T-PLASTIK", "Q6-NULLEN", "Q6-GRAMS", "Q6E-KILO", "Q6H-SCALE", "Q7T-STATION", "Q7-MATEO", "Q7-DAY", "Q7E-DAY-TWO", "Q7H-FIVE", "Q8-WEEK", "Q8E-THREE", "Q8H-TWO-WEEKS", "Q9-BAGS", "Q9E-BAGS-SMALL", "Q10-ROSA", "Q11-KASSE", "Q11E-KASSE-TWO", "Q12-JUNE", "Q12E-ONE", "Q12H-NOTE", "Q13-CHART", "Q13E-CHART-FOUR", "Q13H-WEEKS", "Q14-BOMBA", "Q15-TYPING", "Q16-AKTE", "Q17-DONE"];
 export const EXPECTED_MISSION_IDS_V12: readonly string[] = [...EXPECTED_MISSION_IDS_V11, "MISSION-FLIP-FLOSSE"];
-export const EXPECTED_MISSION_STEP_IDS_FLOSSE: readonly string[] = ["D0-TYPING", "D1-BRIEFING", "D2-HAND", "D2-FINGERS", "D2E-COUNT", "D2H-LONGEST", "D3-PADDLE", "D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW", "D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN", "D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH", "D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST", "D14-AKTE", "D15-DONE"];
+export const EXPECTED_MISSION_STEP_IDS_FLOSSE: readonly string[] = ["D0-TYPING", "D1-BRIEFING", "D2-HAND", "D2-FINGERS", "D2E-COUNT", "D2H-LONGEST", "D3-PADDLE", "D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW", "D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN", "D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH", "D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST", "D13P-PASSED", "D14-AKTE", "D15-DONE"];
 export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-FLIP-FLOSSE": EXPECTED_MISSION_STEP_IDS_FLOSSE, "MISSION-FLIP-FOOD": EXPECTED_MISSION_STEP_IDS_FLIP, "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
 /** Every known mission step id (closed telemetry vocabulary). */
 export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL, ...EXPECTED_MISSION_STEP_IDS_FLIP, ...EXPECTED_MISSION_STEP_IDS_FLOSSE];
@@ -817,6 +821,7 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
           // The answer op keeps 40 characters: a longer option could never be chosen (Nov 8).
           if (q.kind === "pick" && Array.isArray(q.options) && q.options.some((o) => String(o).length > 40)) problems.push(`${sl}/${String(q.id)}: an option is longer than 40 characters`);
           if (q.kind === "number" && !/^\d+$/.test(String(q.answer))) problems.push(`${sl}/${String(q.id)}: a number answer must be a whole number`);
+          if (q.maxTries !== undefined && !(Number.isInteger(q.maxTries) && (q.maxTries as number) >= 1)) problems.push(`${sl}/${String(q.id)}: maxTries is a whole number ≥ 1`);
         }
         break;
       }
