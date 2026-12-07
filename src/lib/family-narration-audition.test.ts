@@ -86,7 +86,7 @@ describe("voice audition — the fixed list", () => {
     const api = fileURLToPath(new URL("../app/api", import.meta.url));
     const files = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? files(join(d, n)) : [join(d, n)]));
     const users = files(api).filter((f) => readFileSync(f, "utf8").includes("family-narration-audition"));
-    deepStrictEqual(users.map((f) => f.slice(api.length + 1)), ["family/learning/parent/narration/route.ts"]);
+    deepStrictEqual(users.map((f) => f.slice(api.length + 1)).sort(), ["family/learning/parent/narration/audition/route.ts", "family/learning/parent/narration/route.ts"]);
     const comps = fileURLToPath(new URL("../components", import.meta.url));
     ok(!files(comps).some((f) => readFileSync(f, "utf8").includes("family-narration-audition")), "no client component imports it");
   });

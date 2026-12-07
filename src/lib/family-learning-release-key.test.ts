@@ -86,16 +86,24 @@ describe("release key", () => {
     equal((await run(`Bearer ${KEY}`, { now })).ok, true);
   });
 
-  it("each other route refuses the key: only the two listed routes use the guard, each on its one method", () => {
+  it("each other route refuses the key: only the listed routes use the guard, each on its one method", () => {
     const users = routeFiles(API_ROOT).filter((f) => readFileSync(f, "utf8").includes("requireOwnerOrReleaseKey"));
-    deepEqual(users.map((f) => relative(API_ROOT, f)).sort(), ["family/learning/parent/narration/route.ts", "family/learning/parent/release-snapshot/route.ts"]);
+    deepEqual(users.map((f) => relative(API_ROOT, f)).sort(), ["family/learning/parent/narration/audition/route.ts", "family/learning/parent/narration/route.ts", "family/learning/parent/release-snapshot/route.ts", "family/learning/parent/stt-compare/route.ts"]);
+    // Dec 7: the two added routes carry one handler each, on the listed method and route id.
+    const one = (file: string, method: string, id: string) => {
+      const src = readFileSync(join(API_ROOT, file), "utf8");
+      deepEqual([...src.matchAll(/export async function ([A-Z]+)\(/g)].map((m) => m[1]), [method]);
+      equal(src.includes(`requireOwnerOrReleaseKey(request, "${id}")`), true);
+    };
+    one("family/learning/parent/narration/audition/route.ts", "GET", "audition-clips");
+    one("family/learning/parent/stt-compare/route.ts", "POST", "stt-comparison");
     const handlers = (src: string) => [...src.matchAll(/export async function ([A-Z]+)\(/g)].map((m) => m[1]);
     const narration = readFileSync(join(API_ROOT, "family/learning/parent/narration/route.ts"), "utf8");
     deepEqual(handlers(narration).sort(), ["GET", "POST"]);
     equal(narration.split("export async function POST")[0].includes("requireOwnerOrReleaseKey("), false, "narration GET stays owner only");
     equal(narration.split("export async function POST")[1].includes('requireOwnerOrReleaseKey(request, "narration-recording")'), true);
     deepEqual(handlers(readFileSync(join(API_ROOT, "family/learning/parent/release-snapshot/route.ts"), "utf8")), ["GET"]);
-    deepEqual(Object.values(RELEASE_KEY_ROUTES).map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/family/learning/parent/release-snapshot", "POST /api/family/learning/parent/narration"]);
+    deepEqual(Object.values(RELEASE_KEY_ROUTES).map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/family/learning/parent/narration/audition", "GET /api/family/learning/parent/release-snapshot", "POST /api/family/learning/parent/narration", "POST /api/family/learning/parent/stt-compare"]);
     // The token's name and the release-key module appear in no route at all; the guard is the only door.
     for (const f of routeFiles(API_ROOT)) {
       const src = readFileSync(f, "utf8");

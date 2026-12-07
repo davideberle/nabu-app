@@ -44,6 +44,7 @@ import { noktPanelLine } from "@/lib/family-learning-nokt-telemetry";
 import { createSettingsDraft, editSettingsDraft, reconcileSettingsDraft, settingsSaveBody, type SettingsDraft, type SettingsSource } from "@/lib/family-learning-parent-draft";
 import { beginRequest, clearEvidence, createEvidenceStore, describeTypingMetrics, invalidateAuthorization, isCurrentEpoch, receiveEvidence, renderableEvidence, selectChild, type EvidenceStore } from "@/lib/family-learning-parent-evidence";
 import { NarrationAudition } from "@/components/family/learning/narration-audition";
+import { AuditionSets, SttCompare } from "@/components/family/learning/owner-audio-lab";
 import { noktNoReplyLine, PARENT_HELPED_NOTE, PARENT_HELPED_TASK_NOTE, type VisitReportEn } from "@/lib/family-learning-parent-report-en";
 import type { LearningLadder } from "@/lib/family-learning-skill-ladder";
 import { LearningLadderView } from "@/components/family/learning/learning-ladder";
@@ -358,6 +359,8 @@ function EvidenceView({ evidence, tab, setTab, detailsOpen, setDetailsOpen, chil
       {tab === "review" ? <ReviewTab evidence={evidence} /> : null}
       {tab === "settings" ? <Settings key={`${evidence.child}:${evidence.erasureGeneration}`} evidence={evidence} child={evidence.child} ops={ops} /> : null}
       {/* Both children: the owner's listening check of the recorded story voices (no visit is started). */}
+      {tab === "settings" ? <AuditionSets /> : null}
+      {tab === "settings" ? <SttCompare /> : null}
       {tab === "settings" ? <NarrationAudition /> : null}
         </div>
       </details>

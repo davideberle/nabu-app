@@ -45,16 +45,93 @@ export const AUDITION_CHARACTERS = AUDITION_VOICES.length * AUDITION_LINES.reduc
 export const auditionClipPathname = (voiceKey: string, line: number) => `family-narration/${AUDITION_ID}/${voiceKey}/line${line}.mp3`;
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Dec 7, 2026 (owner approval 15:28, «New voices, you choose» / «Try better speech recognition»): further FIXED sets, recorded
+// by the same function with the same key, lock, ledger, model and output format. Each set has its own store prefix
+// `family-narration/<set id>/<voice key>/line<n>.mp3` (never the 12-hex folder of a child clip) and its own `confirm` word.
+// - `stt-clips-20261207`: synthetic ADULT library voices reading fixed sentences of the kind a child says in Visit 12 — test
+//   material for the offline recognizer comparison (scripts/stt-compare.mjs). No child audio exists or is created.
+// A voice with `ownerId` is a shared library voice: if the account does not hold it yet it is added first (free, ids unchanged).
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type AuditionVoice = { readonly key: string; readonly label: string; readonly voiceId: string; readonly ownerId?: string };
+export type AuditionPlanItem = { voice: AuditionVoice; line: number; text: string; path: string; speed?: number };
+
+export const STT_CLIPS_ID = "stt-clips-20261207";
+/** Three adult library voices already in the account: a young-sounding one, an adult woman, an adult man. */
+export const STT_CLIP_VOICES: readonly AuditionVoice[] = Object.freeze([
+  Object.freeze({ key: "emilia", label: "Emilia (jung)", voiceId: "ghgFyr7gmpr57xyTgX9q" }),
+  Object.freeze({ key: "sabrina", label: "Sabrina", voiceId: "cqPdIo76zSHFDcSZpFov" }),
+  Object.freeze({ key: "houssin", label: "Houssin", voiceId: "FLS69P9dGulv5mPvrR3L" }),
+]);
+/**
+ * Fifteen short sentences (German, two Spanish, two Swiss-German-ish, three with «ähm»), one voice each. `ref` is what a correct
+ * transcript says (for the two dialect lines: the Standard German meaning); `critical` are the task words that must come through.
+ */
+export const STT_CLIP_LINES: readonly { readonly line: number; readonly voice: string; readonly text: string; readonly ref: string; readonly critical: readonly string[] }[] = Object.freeze([
+  { line: 1, voice: "emilia", text: "Die Krebse sind rot und klein.", ref: "Die Krebse sind rot und klein.", critical: ["Krebse", "rot", "klein"] },
+  { line: 2, voice: "emilia", text: "Weil er starke Kiefer hat.", ref: "Weil er starke Kiefer hat.", critical: ["Kiefer"] },
+  { line: 3, voice: "emilia", text: "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", ref: "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", critical: ["Plastiksack", "Qualle"] },
+  { line: 4, voice: "emilia", text: "Necesitamos seis bolsas de cangrejo.", ref: "Necesitamos seis bolsas de cangrejo.", critical: ["seis", "bolsas", "cangrejo"] },
+  { line: 5, voice: "emilia", text: "Ähm, Flip frisst, ähm, keinen Salat.", ref: "Flip frisst keinen Salat.", critical: ["Flip", "Salat"] },
+  { line: 6, voice: "sabrina", text: "Er frisst Quallen und Seegras.", ref: "Er frisst Quallen und Seegras.", critical: ["Quallen", "Seegras"] },
+  { line: 7, voice: "houssin", text: "Ich glaube, Flip hat Hunger.", ref: "Ich glaube, Flip hat Hunger.", critical: ["Flip", "Hunger"] },
+  { line: 8, voice: "sabrina", text: "Wir brauchen sechs Säcke Krebse.", ref: "Wir brauchen sechs Säcke Krebse.", critical: ["sechs", "Krebse"] },
+  { line: 9, voice: "houssin", text: "Die Qualle ist durchsichtig.", ref: "Die Qualle ist durchsichtig.", critical: ["Qualle"] },
+  { line: 10, voice: "emilia", text: "Ähm, ich weiss es nicht genau.", ref: "Ich weiss es nicht genau.", critical: ["nicht"] },
+  { line: 11, voice: "sabrina", text: "Das isch en Plastiksack, kei Qualle.", ref: "Das ist ein Plastiksack, keine Qualle.", critical: ["Plastiksack", "Qualle"] },
+  { line: 12, voice: "houssin", text: "Er het starchi Chiefer.", ref: "Er hat starke Kiefer.", critical: ["Kiefer"] },
+  { line: 13, voice: "sabrina", text: "La bomba no funciona.", ref: "La bomba no funciona.", critical: ["bomba"] },
+  { line: 14, voice: "houssin", text: "Ich frage Herrn Baumann.", ref: "Ich frage Herrn Baumann.", critical: ["Baumann"] },
+  { line: 15, voice: "emilia", text: "Die Schere vom Krebs ist stark.", ref: "Die Schere vom Krebs ist stark.", critical: ["Schere", "Krebs"] },
+].map((l) => Object.freeze({ ...l, critical: Object.freeze(l.critical) })));
+
+export const AUDITION_SET_IDS = [AUDITION_ID, STT_CLIPS_ID] as const;
+export type AuditionSetId = (typeof AUDITION_SET_IDS)[number];
+export const isAuditionSetId = (v: unknown): v is AuditionSetId => typeof v === "string" && (AUDITION_SET_IDS as readonly string[]).includes(v);
+export const setClipPathname = (setId: AuditionSetId, voiceKey: string, line: number) => `family-narration/${setId}/${voiceKey}/line${line}.mp3`;
+
+/** The fixed plan of a set, in recording order. */
+export function auditionPlan(setId: AuditionSetId): AuditionPlanItem[] {
+  if (setId === STT_CLIPS_ID) return STT_CLIP_LINES.map((l) => ({ voice: STT_CLIP_VOICES.find((v) => v.key === l.voice)!, line: l.line, text: l.text, path: setClipPathname(setId, l.voice, l.line) }));
+  return [
+    ...AUDITION_VOICES.flatMap((v) => AUDITION_LINES.map((l) => ({ voice: v, line: l.line as number, text: l.text, path: auditionClipPathname(v.key, l.line) }))),
+    { voice: AUDITION_SLOW, line: AUDITION_SLOW.line, text: AUDITION_LINES[0].text, path: auditionClipPathname(AUDITION_SLOW.key, AUDITION_SLOW.line), speed: AUDITION_SLOW.speed },
+  ];
+}
+export const auditionSetCharacters = (setId: AuditionSetId) => auditionPlan(setId).reduce((n, p) => n + p.text.length, 0);
+/** Owner page titles (German) of the sets that can be listened to there. */
+export const AUDITION_SET_TITLES: Record<AuditionSetId, string> = { [AUDITION_ID]: "Ida (18. November)", [STT_CLIPS_ID]: "Testsätze Spracherkennung (künstliche Erwachsenenstimmen)" };
+
+/** One stored clip of a fixed set, for the owner page. Null when the set/voice/line is not in the compiled plan or not recorded. */
+export async function readAuditionClip(setId: AuditionSetId, voiceKey: string, line: number, deps: StoreDeps = {}): Promise<Buffer | null> {
+  const token = (deps.env ?? process.env).BLOB_READ_WRITE_TOKEN;
+  const item = auditionPlan(setId).find((p) => p.voice.key === voiceKey && p.line === line);
+  if (!token || !item) return null;
+  return readClip(item.path, token, deps);
+}
+/** The compiled plan of a set with what is recorded (no ids, no key): the owner page's list. */
+export async function auditionSetStatus(setId: AuditionSetId, deps: StoreDeps = {}): Promise<{ voiceKey: string; label: string; line: number; text: string; recorded: boolean }[]> {
+  const token = (deps.env ?? process.env).BLOB_READ_WRITE_TOKEN;
+  return Promise.all(auditionPlan(setId).map(async (p) => ({ voiceKey: p.voice.key, label: p.voice.label, line: p.line, text: p.text, recorded: !!token && (await exists(p.path, token, deps.headImpl ?? head)) })));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The POST body of the owner narration route, strict: exactly `confirm` and `maxCharacters`, nothing else (no text, no voice).
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type NarrationPost = { mode: "prepare-narration" | "record-audition"; maxCharacters: number } | { mode: "plan-narration" };
+/** `confirm` word → fixed set, for the sets added after Nov 18 (the Nov 18 set keeps its word `record-audition`). */
+export const RECORD_SET_CONFIRMS = { "record-stt-clips": STT_CLIPS_ID } as const satisfies Record<string, AuditionSetId>;
+export type RecordSetConfirm = keyof typeof RECORD_SET_CONFIRMS;
+const isRecordSetConfirm = (v: unknown): v is RecordSetConfirm => typeof v === "string" && Object.hasOwn(RECORD_SET_CONFIRMS, v);
+export type NarrationPost = { mode: "prepare-narration" | "record-audition" | RecordSetConfirm; maxCharacters: number } | { mode: "plan-narration" } | { mode: "list-library-voices" };
 export function parseNarrationPost(body: unknown): { ok: true; value: NarrationPost } | { ok: false; error: string } {
   if (typeof body !== "object" || body === null || Array.isArray(body) || Object.keys(body).some((k) => k !== "confirm" && k !== "maxCharacters")) return { ok: false, error: "Body accepts exactly confirm and maxCharacters (no text: only the reviewed catalogue is ever recorded)" };
   const { confirm, maxCharacters } = body as Record<string, unknown>;
   // The FREE dry run (Nov 18): exactly `{ confirm: "plan-narration" }` — no cap, since nothing is sent.
   if (confirm === "plan-narration") return Object.keys(body).length === 1 ? { ok: true, value: { mode: "plan-narration" } } : { ok: false, error: "plan-narration accepts only confirm" };
-  if (confirm !== "prepare-narration" && confirm !== "record-audition") return { ok: false, error: "confirm must be \"prepare-narration\"" };
+  // The FREE, read-only voice-library listing (Dec 7): fixed filters, nothing from the request.
+  if (confirm === "list-library-voices") return Object.keys(body).length === 1 ? { ok: true, value: { mode: "list-library-voices" } } : { ok: false, error: "list-library-voices accepts only confirm" };
+  if (confirm !== "prepare-narration" && confirm !== "record-audition" && !isRecordSetConfirm(confirm)) return { ok: false, error: "confirm must be \"prepare-narration\"" };
   if (typeof maxCharacters !== "number" || !Number.isInteger(maxCharacters) || maxCharacters < 1 || maxCharacters > MAX_PREPARE_CHARACTERS) return { ok: false, error: `maxCharacters must be an integer between 1 and ${MAX_PREPARE_CHARACTERS}` };
   return { ok: true, value: { mode: confirm, maxCharacters } };
 }
@@ -70,10 +147,38 @@ export type AuditionResult = {
   existing: number;
   charactersSent: number;
   failedStatus?: number;
+  /** Labels of shared library voices this run added to the account (free). */
+  added?: string[];
   budget?: { approval: string; limit: number; spent: number; requests: number };
   /** One entry per fixed (voice, line), in list order: label + line number + characters + status (+ the MP3 as base64). */
   clips: AuditionClip[];
 };
+
+/**
+ * Is a shared library voice usable by the account? A free GET; if the account does not hold it, one free POST adds it under its
+ * label (the voice id does not change). Tried with the recording key first, then — only if that key may not manage voices — with
+ * the household key. Never logs or returns a key.
+ */
+export async function ensureLibraryVoice(voice: AuditionVoice, recordingKey: string, householdKey: string | undefined, doFetch: typeof fetch): Promise<{ status: "present" | "added" | "failed"; failedStatus?: number }> {
+  let last = 0;
+  for (const k of [recordingKey, householdKey]) {
+    if (!k) continue;
+    try {
+      const have = await doFetch(`https://api.elevenlabs.io/v1/voices/${voice.voiceId}`, { headers: { "xi-api-key": k, Accept: "application/json" } });
+      if (have.ok) return { status: "present" };
+      last = have.status;
+      if (have.status === 401 || have.status === 403) continue;
+      const add = await doFetch(`https://api.elevenlabs.io/v1/voices/add/${voice.ownerId}/${voice.voiceId}`, { method: "POST", headers: { "xi-api-key": k, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ new_name: voice.label }) });
+      if (add.ok) return { status: "added" };
+      last = add.status;
+      if (add.status !== 401 && add.status !== 403) break;
+    } catch {
+      last = 0;
+      break;
+    }
+  }
+  return { status: "failed", failedStatus: last };
+}
 
 async function readClip(pathname: string, token: string, deps: StoreDeps): Promise<Buffer | null> {
   try {
@@ -90,15 +195,12 @@ async function readClip(pathname: string, token: string, deps: StoreDeps): Promi
  * `prepareNarration`: global lock, every request reserved in the owner ledger BEFORE it is sent, first failure stops the run
  * (no retry), existing clips are skipped (never paid twice). Never logs or returns the key, a voice id or the texts.
  */
-export async function recordAudition(maxCharacters: number, deps: StoreDeps = {}): Promise<AuditionResult> {
+export async function recordAudition(maxCharacters: number, deps: StoreDeps = {}, setId: AuditionSetId = AUDITION_ID): Promise<AuditionResult> {
   const env = deps.env ?? process.env;
   const token = env.BLOB_READ_WRITE_TOKEN;
   const key = env[NARRATION_KEY_ENV];
   const cap = Math.max(0, Math.min(maxCharacters, MAX_PREPARE_CHARACTERS));
-  const plan: { voice: { key: string; label: string; voiceId: string }; line: number; text: string; path: string; speed?: number }[] = [
-    ...AUDITION_VOICES.flatMap((v) => AUDITION_LINES.map((l) => ({ voice: v, line: l.line, text: l.text, path: auditionClipPathname(v.key, l.line) }))),
-    { voice: AUDITION_SLOW, line: AUDITION_SLOW.line, text: AUDITION_LINES[0].text, path: auditionClipPathname(AUDITION_SLOW.key, AUDITION_SLOW.line), speed: AUDITION_SLOW.speed },
-  ];
+  const plan = auditionPlan(setId);
   const clips: AuditionClip[] = plan.map((p) => ({ label: p.voice.label, line: p.line, characters: p.text.length, status: "not-recorded" }));
   const base = { recorded: 0, existing: 0, charactersSent: 0, clips };
   // Defence in depth: the fixed lines are public-safe by construction (a test pins it).
@@ -115,7 +217,9 @@ export async function recordAudition(maxCharacters: number, deps: StoreDeps = {}
     let recorded = 0;
     let existing = 0;
     let sent = 0;
-    const out = (status: AuditionResult["status"], extra: Partial<AuditionResult> = {}): AuditionResult => ({ status, recorded, existing, charactersSent: sent, budget: { approval: budget.approval, limit: budget.characters, spent, requests }, clips, ...extra });
+    const ensured = new Set<string>();
+    const added: string[] = [];
+    const out = (status: AuditionResult["status"], extra: Partial<AuditionResult> = {}): AuditionResult => ({ status, recorded, existing, charactersSent: sent, budget: { approval: budget.approval, limit: budget.characters, spent, requests }, clips, ...(added.length ? { added } : {}), ...extra });
     for (const [i, p] of plan.entries()) {
       if (await exists(p.path, token, deps.headImpl ?? head)) {
         const bytes = await readClip(p.path, token, deps);
@@ -125,9 +229,16 @@ export async function recordAudition(maxCharacters: number, deps: StoreDeps = {}
       }
       if (sent + p.text.length > cap) return out("cap-reached");
       if (spent + p.text.length > budget.characters) return out("budget-reached");
+      // A shared library voice the account does not hold yet is added first (free; once per voice and run).
+      if (p.voice.ownerId && !ensured.has(p.voice.voiceId)) {
+        const state = await ensureLibraryVoice(p.voice, key, env.ELEVENLABS_API_KEY, deps.fetchImpl ?? fetch);
+        if (state.status !== "present" && state.status !== "added") return out("upstream-failed", { failedStatus: state.failedStatus, added });
+        if (state.status === "added") added.push(p.voice.label);
+        ensured.add(p.voice.voiceId);
+      }
       // Reserve BEFORE sending: whatever happens to the request, it is counted.
       try {
-        await (deps.putImpl ?? put)(`${ledgerPrefix(budget.approval)}${String((deps.now ?? Date.now)()).padStart(14, "0")}-${randomBytes(4).toString("hex")}-${AUDITION_ID}-${p.voice.key}-line${p.line}-${p.text.length}.txt`, String(p.text.length), { access: "public", contentType: "text/plain", allowOverwrite: false, addRandomSuffix: false, token });
+        await (deps.putImpl ?? put)(`${ledgerPrefix(budget.approval)}${String((deps.now ?? Date.now)()).padStart(14, "0")}-${randomBytes(4).toString("hex")}-${setId}-${p.voice.key}-line${p.line}-${p.text.length}.txt`, String(p.text.length), { access: "public", contentType: "text/plain", allowOverwrite: false, addRandomSuffix: false, token });
       } catch {
         return out("budget-unavailable");
       }

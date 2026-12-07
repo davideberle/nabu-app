@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { NO_STORE, refuse, requireOwnerOrReleaseKey, requireParentOwner } from "@/lib/family-learning-auth";
 import { servedNarrationCatalog } from "@/lib/family-narration-catalog-server";
-import { parseNarrationPost, recordAudition } from "@/lib/family-narration-audition";
+import { parseNarrationPost, RECORD_SET_CONFIRMS, recordAudition } from "@/lib/family-narration-audition";
+import { listLibraryVoices } from "@/lib/family-voice-library";
 import { budgetSpent, isPublicSafeScript, narrationBudget, narrationReadiness, planNarration, prepareNarration } from "@/lib/family-narration-store";
 
 /**
@@ -52,12 +53,25 @@ export async function POST(request: Request) {
     console.info(`[family/learning/parent/narration] plan by ${access.via}: ${plan.status}, missing ${plan.missing} lines, ${plan.missingCharacters} characters`);
     return NextResponse.json({ plan }, { status: plan.status === "planned" ? 200 : 503, headers: NO_STORE });
   }
+  if (parsed.value.mode === "list-library-voices") {
+    // FREE and read-only (Dec 7): German male library voices verified for the recording model; fixed filters, no request input.
+    const library = await listLibraryVoices();
+    console.info(`[family/learning/parent/narration] library listing by ${access.via}: ${library.status}, ${library.voices.length} of ${library.total} voices kept`);
+    return NextResponse.json({ library }, { status: library.status === "listed" ? 200 : library.status === "not-configured" ? 503 : 502, headers: NO_STORE });
+  }
   const { mode, maxCharacters } = parsed.value;
   const status = { "not-configured": 503, "no-budget": 503, "budget-unavailable": 503, "upstream-failed": 502, "store-failed": 502, busy: 409 } as Record<string, number>;
   if (mode === "record-audition") {
     // The fixed voice audition (4 voices × 2 lines, compiled in): nothing from the request but the cap reaches it.
     const audition = await recordAudition(maxCharacters);
     console.info(`[family/learning/parent/narration] audition by ${access.via}: ${audition.status}, recorded ${audition.recorded}, existing ${audition.existing}, characters ${audition.charactersSent}, budget ${audition.budget ? `${audition.budget.spent}/${audition.budget.limit} (${audition.budget.requests} requests)` : "none"}`);
+    return NextResponse.json({ audition }, { status: status[audition.status] ?? 200, headers: NO_STORE });
+  }
+  if (mode !== "prepare-narration") {
+    // The fixed sets added on Dec 7 (compiled voices × compiled lines): again only the cap comes from the request.
+    const set = RECORD_SET_CONFIRMS[mode];
+    const audition = await recordAudition(maxCharacters, {}, set);
+    console.info(`[family/learning/parent/narration] ${set} by ${access.via}: ${audition.status}, recorded ${audition.recorded}, existing ${audition.existing}, characters ${audition.charactersSent}, budget ${audition.budget ? `${audition.budget.spent}/${audition.budget.limit} (${audition.budget.requests} requests)` : "none"}`);
     return NextResponse.json({ audition }, { status: status[audition.status] ?? 200, headers: NO_STORE });
   }
   const result = await prepareNarration(servedNarrationCatalog(), maxCharacters);

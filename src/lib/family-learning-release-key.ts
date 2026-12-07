@@ -18,6 +18,9 @@ export const RELEASE_TOKEN_ENV = "FAMILY_RELEASE_TOKEN";
 export const RELEASE_KEY_ROUTES = {
   "records-snapshot": { method: "GET", path: "/api/family/learning/parent/release-snapshot" },
   "narration-recording": { method: "POST", path: "/api/family/learning/parent/narration" },
+  // Dec 7, 2026: the stored clips of the fixed audition sets (read-only), and the adult/synthetic recognizer comparison.
+  "audition-clips": { method: "GET", path: "/api/family/learning/parent/narration/audition" },
+  "stt-comparison": { method: "POST", path: "/api/family/learning/parent/stt-compare" },
 } as const;
 export type ReleaseKeyRoute = keyof typeof RELEASE_KEY_ROUTES;
 
