@@ -35,6 +35,7 @@ import type { NoktPanelTelemetry, NoktTelemetryPurpose, NoktTelemetryState } fro
 import { NoktTalk, type NoktTalkTurnFn } from "./nokt-talk";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
 import { CharacterTalk, ObjectiveToast, QuestCard, QuestComplete, QuestLog, QuestWrite, RecastBubble } from "./quest-frame";
+import { BundleDrag, DiveTest, KasseCount, PictureCard, SpotPhoto } from "./comic-frame";
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-lg font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
 const primary = { background: "#215c60", color: "white" } as const;
@@ -82,7 +83,11 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
   const speakerChar = quest && active?.character ? mission.characters.find((c) => c.id === active.character) ?? null : null;
   const characterLive = !!speakerChar && nokt.mode !== "unavailable" && !!nokt.talkTurn && active?.status === "active" && (active.kind === "talk" || active.kind === "produce" || active.kind === "recall" || (active.kind === "decide" && !!active.reason));
   const charPage = characterLive ? `visit:${visitId}:character:${active!.id}` : null;
-  const [charOpen, setCharOpen] = useState<string | null>(null);
+  const [charOpenState, setCharOpen] = useState<string | null>(null);
+  // Dec 7 (BUILD-BRIEF A5): at a live request (Rosa) the conversation is open from the start; his sentence goes there too.
+  const liveRequest = characterLive && !!active?.liveRequest;
+  const charOpen = liveRequest && charPage ? charPage : charOpenState;
+  const [said, setSaid] = useState<{ key: string; text: string; via: "typed" | "voice" } | null>(null);
   const [charWaiting, setCharWaiting] = useState(false);
   const welcomeDue = enabled && !skip && talk?.welcome === "due" && nokt.intentionalEntry;
   const [open, setOpen] = useState<"none" | "welcome" | "page">(welcomeDue ? "welcome" : "none");
@@ -235,6 +240,8 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
           scrollLines
           speaker={{ name: speakerChar.name, portrait: characterPortrait(speakerChar), language: (speakerChar.language as "de" | "es" | "en") ?? "de", id: speakerChar.id, gender: speakerChar.gender ?? null }}
           onWaitingChange={setCharWaiting}
+          inject={liveRequest ? said : null}
+          inputHidden={liveRequest}
         />
       ) : (
         <button type="button" className={btn} style={secondary} onClick={() => setCharOpen(charPage)} data-testid="character-open">
@@ -282,7 +289,7 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
         speech={speech}
         onWalk={onWalk}
         act={act}
-        renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering, onCharacterSpeaking: setCharSpeaking })}
+        renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering, onCharacterSpeaking: setCharSpeaking, onSaid: liveRequest ? (text) => setSaid({ key: `${Date.now()}`, text, via: "typed" }) : undefined })}
         sceneLocked={writingLive || (!!strict && active?.status === "active")}
         sceneWaiting={charSpeaking || charWaiting}
       />
@@ -332,9 +339,51 @@ function QuestOverlays({ quest, mission, visitKey, busy, act }: { quest: NonNull
 }
 
 /** The body of a Visit 8 scene for the kinds that use the clearer task components; null = MissionWorld's own body. */
-export function MapTask({ child, view, active, busy, act, speech, telemetry, nokt, writingLive = false, noktOnTask = false, noktReads = false, noktAnswering = false, onCharacterSpeaking }: { child: ChildId; view: ChildView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; nokt: MapNokt; writingLive?: boolean; noktOnTask?: boolean; /** Nov 18: Nokt's writing talk is live (it reads each new version). */ noktReads?: boolean; /** Nov 18 (t11): Nokt's reply in the writing talk is on its way. */ noktAnswering?: boolean; /** Quest frame: a character answers or speaks («Weiter» waits). */ onCharacterSpeaking?: (speaking: boolean) => void }): ReactNode | null {
+export function MapTask({ child, view, active, busy, act, speech, telemetry, nokt, writingLive = false, noktOnTask = false, noktReads = false, noktAnswering = false, onCharacterSpeaking, onSaid }: { child: ChildId; view: ChildView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; nokt: MapNokt; writingLive?: boolean; noktOnTask?: boolean; /** Nov 18: Nokt's writing talk is live (it reads each new version). */ noktReads?: boolean; /** Nov 18 (t11): Nokt's reply in the writing talk is on its way. */ noktAnswering?: boolean; /** Quest frame: a character answers or speaks («Weiter» waits). */ onCharacterSpeaking?: (speaking: boolean) => void; /** Dec 7: his request also goes to the character live. */ onSaid?: (text: string) => void }): ReactNode | null {
   const characters = view.mission?.characters ?? [];
   const speaking = onCharacterSpeaking ?? (() => {});
+  // Dec 7 (quest frame 2): the scene's language for the app's own words; the new pieces (spot, bundles, dives, Kasse).
+  const lang = active.sceneLanguage ?? "de";
+  if (active.sceneLanguage !== undefined) {
+    if (active.kind === "story" && active.spot) return <SpotPhoto active={active} busy={busy} act={act} characters={characters} />;
+    if (active.kind === "read" && active.dives) return <DiveTest active={active} busy={busy} act={act} />;
+    if (active.kind === "listen") return <ListenTask child={child} active={active} busy={busy} act={act} speech={speech} telemetry={telemetry} characters={characters} focused lang={lang} big />;
+    if (active.kind === "solve" && (active.bundles || active.questPicture === "kasse-17")) {
+      const b = active.bundles;
+      return (
+        <div className="grid gap-4" data-testid="map-solve">
+          {active.questPicture === "kasse-17" && active.status === "active" ? <KasseCount coins={17} /> : null}
+          {active.solve?.facts.length ? (
+            <ul className="flex flex-wrap gap-2" aria-label="Was du weisst" data-testid="scene-facts">
+              {active.solve.facts.map((f) => (
+                <li key={f} className="rounded-full px-3 py-1 text-lg font-semibold" style={{ background: "#edf4e6" }} lang={lang}>
+                  {f}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {b ? <BundleDrag groups={b.groups} per={b.per} unit={b.unit} done={b.done} busy={busy} onDone={() => void act({ a: "support", step: active.id, kind: "bundles" })} /> : null}
+          {!b || b.done ? <SolveTask active={active} busy={busy} act={act} telemetry={telemetry} noktOpen={noktOnTask} focused lang={lang} /> : null}
+        </div>
+      );
+    }
+    if ((active.kind === "produce" || active.kind === "recall") && active.wordPictures) {
+      const who = characters.find((c) => c.id === active.character)?.name ?? "Rosa";
+      return (
+        <div className="grid gap-3">
+          <div className="grid grid-cols-2 gap-4" data-testid="word-pictures">
+            {Object.entries(active.wordPictures).map(([word, pic]) => (
+              <PictureCard key={word} id={pic} label={word} height="h-44">
+                <p className="text-center text-2xl font-bold" lang={lang}>{word}</p>
+              </PictureCard>
+            ))}
+          </div>
+          {active.recast ? <RecastBubble key={active.recast.line} active={active} characters={characters} onSpeaking={speaking} /> : null}
+          <RequestTask active={active} busy={busy} act={act} telemetry={telemetry} lang={lang} speakerName={who} onSaid={onSaid} />
+        </div>
+      );
+    }
+  }
   switch (active.kind) {
     case "talk":
       return active.reason ? <CharacterTalk key={active.id} active={active} characters={characters} busy={busy} act={act} transcribe={nokt.transcribe} onSpeaking={speaking} /> : null;
@@ -379,7 +428,7 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
                   ))}
                 </div>
               ) : null}
-              <SolveTask active={active} busy={busy} act={act} telemetry={telemetry} noktOpen={noktOnTask} focused={focused} />
+              <SolveTask active={active} busy={busy} act={act} telemetry={telemetry} noktOpen={noktOnTask} focused={focused} lang={lang} />
             </>
           )}
         </div>

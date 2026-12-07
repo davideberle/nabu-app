@@ -395,7 +395,7 @@ const mission = {
   screen: "focused",
   companion: { id: "turtle", name: "Die Schildkröte", src: "/family/home-map/turtle-scene.png", frames: 1 },
   closing: { prompt: "Was war heute am kniffligsten?", cliffhanger: "Flip ist bereit. Aber wo lassen wir ihn frei, und wie bringen wir ihn dorthin?" },
-  theme: { basis: "owner-chosen", source: "David's chapter plan (ISLAND-GAME.md, Dec 3, 2026) and the Visit 12 cliffhanger «Kann er mit der verletzten Flosse schon tauchen?»; design approved Dec 7, 2026.", value: "turtle-flipper", note: "The chapter and quest were chosen by the owner; Santiago's answers decide the story's details (his reasons, his sentences, his wish placed in the roadmap)." },
+  theme: { basis: "owner-chosen", source: "David's chapter plan (ISLAND-GAME.md, Dec 3, 2026) and the Visit 12 cliffhanger «Kann er mit der verletzten Flosse schon tauchen?»; design approved Dec 7, 2026.", value: "turtle-flipper", note: "The chapter and quest were chosen by the owner; the child's answers decide the story's details (his reasons, his sentences, his wish placed in the roadmap)." },
   map: {
     start: "pond",
     places: [

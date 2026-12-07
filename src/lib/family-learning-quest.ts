@@ -158,9 +158,13 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
 // Derived quest state
 // ---------------------------------------------------------------------------
 
-export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null; /** Its step ids (the map's task panel groups by them). */ steps: string[] };
+export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null; /** Its step ids (the map's task panel groups by them). */ steps: string[]; /** Dec 7 (frame 2): its closing panel. */ panel?: { panel: string; crop?: ComicCrop | null } | null };
 export type QuestWaiting = { character: string; name: string; place: string; placeLabel: string; task: string };
 export type QuestView = {
+  /** Dec 7: the frame round (2 = comic panels, numbered path, «Quest abgeschlossen!» panel). */
+  frame?: 2;
+  /** Dec 7 (frame 2): the panel of «Quest abgeschlossen!». */
+  completePanel?: string | null;
   id: string;
   name: string;
   goal: string;
@@ -211,7 +215,7 @@ export function questView(def: MissionLike, status: StatusMap, finishedOrder: st
   const q = def.quest;
   if (!q) return null;
   const nameOf = (id: string) => def.characters.find((c) => c.id === id)?.name ?? id;
-  const objectives = q.objectives.map((o) => ({ id: o.id, label: o.label, done: objectiveDone(o, status), line: o.line, world: o.world ?? null, steps: [...o.steps] }));
+  const objectives = q.objectives.map((o) => ({ id: o.id, label: o.label, done: objectiveDone(o, status), line: o.line, world: o.world ?? null, steps: [...o.steps], ...(o.panel ? { panel: o.panel } : {}) }));
   // Tick order: by the latest finish among each objective's steps.
   const lastIndex = (o: QuestObjective) => Math.max(...o.steps.map((s) => finishedOrder.indexOf(s)));
   const ticked = q.objectives.filter((o) => objectiveDone(o, status)).sort((a, b) => lastIndex(a) - lastIndex(b)).map((o) => o.id);
@@ -231,6 +235,7 @@ export function questView(def: MissionLike, status: StatusMap, finishedOrder: st
   const worldLabel = q.reward.world ? def.world.find((w) => w.id === q.reward.world)?.label ?? null : null;
   const changes = def.world.filter((w) => RESOLVED.has(status[w.after] ?? "locked")).map((w) => w.label);
   return {
+    ...(q.frame === 2 ? { frame: 2 as const, completePanel: q.completePanel ?? null } : {}),
     id: q.id,
     name: q.name,
     goal: q.goal,

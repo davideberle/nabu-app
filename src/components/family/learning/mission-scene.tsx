@@ -20,6 +20,7 @@
 // words; nothing here pretends a tutor answered.
 // ---------------------------------------------------------------------------
 
+import { PicturePicks, uiWords, type SceneLang } from "./comic-frame";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/nabu";
 import type { ChildView } from "@/lib/family-learning-state";
@@ -323,7 +324,7 @@ export function Feedback({ tone, text, testId = "scene-feedback" }: { tone: "ret
 
 // --- a problem, one question at a time ------------------------------------------------
 
-export function SolveTask({ active, busy, act, telemetry, applicationNote = "Eine neue Lieferung, neue Zahlen.", quiet = false, focused = false, onSeen, noktOpen = false }: { active: MissionActiveView; busy: boolean; act: Act; telemetry: SceneTelemetry; /** Nov 8: Nokt is talking in the sidebar: one helper per moment (no hint, only the plain line after a miss). */ noktOpen?: boolean; applicationNote?: string; /** Isabel Visit 2 (narrated): less reading — no application note, no «try first» line (the narration says what to do). */ quiet?: boolean; /** Step 1 (S1-01): the focused screen — no list of earlier answers, no application note. */ focused?: boolean; /** Isabel Visit 2: the questions whose success she has moved past (for the narration script). */ onSeen?: (ids: string[]) => void }) {
+export function SolveTask({ active, busy, act, telemetry, applicationNote = "Eine neue Lieferung, neue Zahlen.", quiet = false, focused = false, onSeen, noktOpen = false, lang = "de" }: { /** Dec 7: the scene's language (Spanish scenes get Spanish buttons). */ lang?: SceneLang; active: MissionActiveView; busy: boolean; act: Act; telemetry: SceneTelemetry; /** Nov 8: Nokt is talking in the sidebar: one helper per moment (no hint, only the plain line after a miss). */ noktOpen?: boolean; applicationNote?: string; /** Isabel Visit 2 (narrated): less reading — no application note, no «try first» line (the narration says what to do). */ quiet?: boolean; /** Step 1 (S1-01): the focused screen — no list of earlier answers, no application note. */ focused?: boolean; /** Isabel Visit 2: the questions whose success she has moved past (for the narration script). */ onSeen?: (ids: string[]) => void }) {
   const sv = active.solve!;
   const finished = active.status !== "active";
   // After a correct answer the success stays on screen with its own "next question" action; the next question follows on tap.
@@ -357,11 +358,11 @@ export function SolveTask({ active, busy, act, telemetry, applicationNote = "Ein
           <p className="text-xl font-semibold">{waiting.question}</p>
           {waiting.feedback ? <Feedback tone={waiting.feedback.tone} text={waiting.feedback.text} /> : null}
           <button type="button" className={cn(btn, "justify-self-start")} style={nextStyle} onClick={() => setSeen((s) => [...s, waiting.id])} autoFocus data-testid="solve-next-question">
-            Nächste Frage
+            {uiWords(lang).nextQuestion}
           </button>
         </div>
       ) : null}
-      {current ? <PartTask key={current.id} part={current} step={active.id} busy={busy} act={act} telemetry={telemetry} quiet={quiet} focused={focused} noktOpen={noktOpen} /> : null}
+      {current ? <PartTask key={current.id} part={current} step={active.id} busy={busy} act={act} telemetry={telemetry} quiet={quiet} focused={focused} noktOpen={noktOpen} lang={lang} /> : null}
       {finished ? (
         <>
           {lastResolved?.feedback ? <Feedback tone={lastResolved.feedback.tone} text={lastResolved.feedback.text} /> : null}
@@ -391,8 +392,9 @@ function MethodsChoice({ methods, step, busy, act, lastFeedback }: { methods: No
 
 const CALC_RE = /^\s*\d{1,4}\s*[xX×*·]\s*\d{1,4}\s*(=\s*\d{1,5})?\s*$/;
 
-function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = false, noktOpen = false }: { part: SolvePartView; step: string; busy: boolean; act: Act; telemetry: SceneTelemetry; quiet?: boolean; focused?: boolean; noktOpen?: boolean }) {
+function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = false, noktOpen = false, lang = "de" }: { part: SolvePartView; step: string; busy: boolean; act: Act; telemetry: SceneTelemetry; quiet?: boolean; focused?: boolean; noktOpen?: boolean; lang?: SceneLang }) {
   const calc = !!part.calculation;
+  const w = uiWords(lang);
   const [value, setValue] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -406,7 +408,7 @@ function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = f
     const v = value.trim();
     // Accidental Enter / empty or incomplete input never becomes an attempt.
     if (calc ? !CALC_RE.test(v) : !/^\d{1,4}$/.test(v)) {
-      setNotice(calc ? "Schreib die Rechnung, zum Beispiel 4 × 7." : "Trag eine ganze Zahl ein. Dann drück auf «Antwort prüfen».");
+      setNotice(calc ? "Schreib die Rechnung, zum Beispiel 4 × 7." : lang === "es" ? w.wholeNumber : "Trag eine ganze Zahl ein. Dann drück auf «Antwort prüfen».");
       return;
     }
     if (sending.current) return;
@@ -425,7 +427,7 @@ function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = f
       {taught && !part.choices ? <p className="text-xl font-semibold leading-snug">{part.question}</p> : null}
       {taught && part.teach ? (
         <div className="rounded-2xl px-4 py-3 text-lg" style={{ background: "#eef1e8", borderLeft: `5px solid ${ACTION}` }} data-testid="part-teach">
-          <p className="font-semibold">So rechnet man es:</p>
+          <p className="font-semibold">{w.howTo}</p>
           <p className="mt-1">{part.teach}</p>
         </div>
       ) : null}
@@ -456,7 +458,7 @@ function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = f
         }}
       >
         <label htmlFor={`part-${part.id}`} className="text-2xl font-semibold leading-snug" data-testid="part-question" data-fold="question">
-          {taught ? (calc ? "Schreib die Rechnung jetzt selbst:" : "Trag die Zahl jetzt selbst ein:") : part.question}
+          {taught ? (calc ? "Schreib die Rechnung jetzt selbst:" : w.typeIt) : part.question}
         </label>
         <div className="flex flex-wrap items-center gap-3">
           <input {...NO_TYPING_HELP} id={`part-${part.id}`} ref={inputRef} value={value} onChange={(e) => {
@@ -475,7 +477,7 @@ function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = f
         </div>
         <div>
           <button type="submit" className={btn} style={primary} disabled={busy || !value.trim()} data-testid="part-check" data-fold="primary">
-            {quiet || focused ? <><span aria-hidden>✓</span> Prüfen</> : taught ? "Eintragen" : "Antwort prüfen"}
+            {quiet || focused ? <><span aria-hidden>✓</span> {w.check}</> : taught ? "Eintragen" : "Antwort prüfen"}
           </button>
         </div>
       </form>
@@ -483,27 +485,28 @@ function PartTask({ part, step, busy, act, telemetry, quiet = false, focused = f
       {notice ? <Feedback tone="retry" text={notice} /> : part.feedback ? <Feedback tone={part.feedback.tone} text={noktOpen && (part.feedback.tone === "retry" || part.feedback.tone === "stuck") ? "Noch nicht richtig." : part.feedback.text} /> : null}
       {taught && part.status === "open" && part.practiceLeft === 0 ? (
         <button type="button" className={cn(btn, "justify-self-start")} style={secondary} disabled={busy} onClick={() => void act({ a: "later-part", step, part: part.id })} data-testid="part-later">
-          Für später aufheben
+          {w.later}
         </button>
       ) : null}
       {/* Narrated (quiet): once the worked solution is shown, the earlier hint steps are no longer on screen. */}
-      {(quiet && taught) || noktOpen ? null : <HintArea part={part} step={step} busy={busy} act={act} telemetry={telemetry} emphasize={false} quiet={quiet} />}
+      {(quiet && taught) || noktOpen ? null : <HintArea part={part} step={step} busy={busy} act={act} telemetry={telemetry} emphasize={false} quiet={quiet} lang={lang} />}
     </div>
   );
 }
 
-function HintArea({ part, step, busy, act, telemetry, emphasize, quiet = false }: { part: SolvePartView; step: string; busy: boolean; act: Act; telemetry: SceneTelemetry; emphasize: boolean; quiet?: boolean }) {
+function HintArea({ part, step, busy, act, telemetry, emphasize, quiet = false, lang = "de" }: { part: SolvePartView; step: string; busy: boolean; act: Act; telemetry: SceneTelemetry; emphasize: boolean; quiet?: boolean; lang?: SceneLang }) {
   if (!part.hints.length && !part.hintsLeft && !part.solutionOffered) return null;
+  const w = uiWords(lang);
   return (
     <div className="mt-2 grid gap-3 border-t pt-5" style={{ borderColor: "#dce5df" }} data-testid="hint-area">
       {part.hintsLeft === 0 && part.solutionOffered ? (
         <button type="button" className={cn(btn, "justify-self-start")} style={secondary} disabled={busy} onClick={() => { telemetry("hint-open"); void act({ a: "show-solution", step, part: part.id }); }} data-testid="hint-solution">
-          💡 Lösung zeigen
+          {w.solution}
         </button>
       ) : null}
       {part.hintsLeft > 0 ? (
         part.hintPending ? (
-          <p className="text-base" data-testid="hint-pending">Beantworte zuerst die Frage in diesem Schritt. Dann kommt der nächste.</p>
+          <p className="text-base" data-testid="hint-pending">{w.hintFirst}</p>
         ) : part.hintAllowed ? (
           <button
             type="button"
@@ -516,10 +519,10 @@ function HintArea({ part, step, busy, act, telemetry, emphasize, quiet = false }
             }}
             data-testid="hint-open"
           >
-            💡 {part.hints.length ? "Noch ein Hinweis" : "Hinweis"}
+            {part.hints.length ? w.moreHint : w.hint}
           </button>
         ) : quiet ? null : (
-          <p className="text-base" data-testid="hint-later">Probier es zuerst selbst. Danach gibt es hier einen Hinweis.</p>
+          <p className="text-base" data-testid="hint-later">{w.tryFirst}</p>
         )
       ) : null}
       {part.hints.map((h) => (
@@ -527,14 +530,14 @@ function HintArea({ part, step, busy, act, telemetry, emphasize, quiet = false }
           <p className="text-lg">{h.text}</p>
           {h.diagram ? <Trays diagram={h.diagram} label="Zum Zählen" /> : null}
           {h.grid ? <PlanGrid grid={h.grid} /> : null}
-          {h.check ? <HintCheck check={h.check} hintId={h.id} part={part.id} step={step} busy={busy} act={act} /> : null}
+          {h.check ? <HintCheck check={h.check} hintId={h.id} part={part.id} step={step} busy={busy} act={act} lang={lang} /> : null}
         </div>
       ))}
     </div>
   );
 }
 
-function HintCheck({ check, hintId, part, step, busy, act }: { check: NonNullable<SolvePartView["hints"][number]["check"]>; hintId: string; part: string; step: string; busy: boolean; act: Act }) {
+function HintCheck({ check, hintId, part, step, busy, act, lang = "de" }: { check: NonNullable<SolvePartView["hints"][number]["check"]>; hintId: string; part: string; step: string; busy: boolean; act: Act; lang?: SceneLang }) {
   const [value, setValue] = useState("");
   const send = (v: string) => void act({ a: "hint-check", step, part, hint: hintId, value: v }).then((r) => r && setValue(""));
   return (
@@ -559,7 +562,7 @@ function HintCheck({ check, hintId, part, step, busy, act }: { check: NonNullabl
           <input {...NO_TYPING_HELP} value={value} onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))} inputMode="numeric" className="h-12 w-24 rounded-xl border-2 px-3 text-xl" style={{ borderColor: "#8ba8a4" }} aria-label={check.prompt} data-testid="hint-check-input" />
           {check.unit ? <span className="text-lg">{check.unit}</span> : null}
           <button type="submit" className={btn} style={primary} disabled={busy || !value} data-testid="hint-check-send">
-            Prüfen
+            {uiWords(lang).check}
           </button>
         </form>
       )}
@@ -614,8 +617,9 @@ function Seedling() {
 
 const PLACE_PICTURES: Record<string, "greenhouse" | "gate" | "boat"> = { "Ins Gewächshaus": "greenhouse", "Zum Tor": "gate", "Aufs Boot": "boat", "Im Gewächshaus": "greenhouse", "Am Tor": "gate", "Auf dem Boot": "boat" };
 
-export function ListenTask({ child, active, busy, act, speech, telemetry, characters = [], focused = false }: { child: ChildId; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; characters?: MissionView["characters"]; /** Step 1 (review): one open question at a time, compact answer buttons — question and answers above the fold. */ focused?: boolean }) {
+export function ListenTask({ child, active, busy, act, speech, telemetry, characters = [], focused = false, lang = "de", big = false }: { child: ChildId; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; characters?: MissionView["characters"]; /** Step 1 (review): one open question at a time, compact answer buttons — question and answers above the fold. */ focused?: boolean; /** Dec 7: the scene's language (Spanish buttons) and big picture options (two per row). */ lang?: SceneLang; big?: boolean }) {
   const listen = active.listen!;
+  const w = uiWords(lang);
   const [playing, setPlaying] = useState(false);
   const [last, setLast] = useState<"none" | "child-voice" | "browser" | "failed" | "recorded" | "missing">("none");
   const story = useStorySpeech(characters);
@@ -642,6 +646,15 @@ export function ListenTask({ child, active, busy, act, speech, telemetry, charac
     await act({ a: "listen-outcome", step: active.id, outcome });
   };
   const canAnswer = listen.completedPlays > 0 || listen.transcriptShown;
+  // Dec 7 (frame 2): a foreign character asks its questions itself (its recorded voice), once per question.
+  const askedRef = useRef<string | null>(null);
+  const openQ = active.questions.find((q) => q.status === "open") ?? null;
+  useEffect(() => {
+    if (!big || !canAnswer || !openQ || askedRef.current === openQ.id || playing) return;
+    askedRef.current = openQ.id;
+    void story(openQ.prompt, listen.language, active.character);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [big, canAnswer, openQ?.id, playing]);
   // Nov 8 (P7H): on the focused screen the next question used to replace a question whose tries ran out at once, so the answer
   // recorded as shown never was. It now stays until he has seen it and tapped on.
   const [seenReveals, setSeenReveals] = useState<string[]>([]);
@@ -659,11 +672,11 @@ export function ListenTask({ child, active, busy, act, speech, telemetry, charac
       ) : null}
             <div className="flex flex-wrap items-center gap-3">
         <button type="button" className={btn} style={primary} disabled={busy || playing} onClick={() => void play()} data-testid="listen-play" data-fold="primary" autoFocus>
-          <SpeakerIcon /> {playing ? "… spielt" : listen.plays ? "Nochmal anhören" : "Nachricht anhören"}
+          <SpeakerIcon /> {playing ? w.playing : listen.plays ? w.listenAgain : w.listen}
         </button>
         {textOffered ? (
           <button type="button" className={btn} style={secondary} disabled={busy} onClick={() => void act({ a: "support", step: active.id, kind: "transcript" })} data-testid="listen-transcript">
-            Text lesen (Hilfe)
+            {w.readText}
           </button>
         ) : null}
       </div>
@@ -678,7 +691,9 @@ export function ListenTask({ child, active, busy, act, speech, telemetry, charac
       {shownQuestions.map((q) => (
         <div key={q.id} className="grid gap-2" data-testid={`question-${q.id}`} data-status={q.status}>
           <p className="text-xl font-semibold" data-fold={focused ? "question" : undefined}>{q.prompt}</p>
-          {q.status === "open" ? (
+          {q.status === "open" && big && q.pictures ? (
+            <PicturePicks options={q.options ?? []} pictures={q.pictures} disabled={busy || !canAnswer} lang={lang} testPrefix={`pick-${q.id}`} onPick={(o) => void act({ a: "answer-question", step: active.id, question: q.id, value: o })} />
+          ) : q.status === "open" ? (
             <div className="flex flex-wrap gap-3" role="group" aria-label={q.prompt} data-fold="input">
               {(q.options ?? []).map((o) => (
                 <button key={o} type="button" className={q.pictures?.[o] ? "grid w-40 place-items-center gap-1 rounded-2xl border-2 p-2 text-base font-semibold disabled:opacity-50" : focused ? "min-h-14 rounded-2xl border-2 px-5 text-lg font-semibold disabled:opacity-50" : "grid min-h-24 w-36 place-items-center gap-1 rounded-2xl border-2 p-2 text-lg font-semibold disabled:opacity-50"} style={{ borderColor: "#8ba8a4", background: "white" }} disabled={busy || !canAnswer} onClick={() => void act({ a: "answer-question", step: active.id, question: q.id, value: o })} data-testid={`pick-${q.id}-${o}`}>
@@ -689,10 +704,10 @@ export function ListenTask({ child, active, busy, act, speech, telemetry, charac
             </div>
           ) : (
             <>
-              <Feedback tone={q.status === "correct" ? "success" : "taught"} text={q.status === "correct" ? "Richtig." : `Die Antwort ist: ${q.shownAnswer}.`} />
+              <Feedback tone={q.status === "correct" ? "success" : "taught"} text={q.status === "correct" ? w.right : `${w.answerIs} ${q.shownAnswer}.`} />
               {reveal?.id === q.id && active.status === "active" ? (
                 <button type="button" className={cn(btn, "justify-self-start")} style={primary} onClick={() => setSeenReveals((ids) => [...ids, q.id])} data-testid="listen-reveal-next" data-fold="primary">
-                  Weiter
+                  {w.next}
                 </button>
               ) : null}
             </>
@@ -701,9 +716,9 @@ export function ListenTask({ child, active, busy, act, speech, telemetry, charac
         </div>
       ))}
       {focused && active.questions.some((q) => q.status !== "open") && active.questions.some((q) => q.status === "open") ? (
-        <p className="text-base" data-testid="listen-answered">✓ {active.questions.filter((q) => q.status !== "open").length} von {active.questions.length} beantwortet</p>
+        <p className="text-base" data-testid="listen-answered">{w.answered(active.questions.filter((q) => q.status !== "open").length, active.questions.length)}</p>
       ) : null}
-      {!canAnswer && listen.failures === 0 ? <p className="text-lg">Hör zuerst die Nachricht. Dann wählst du.</p> : null}
+      {!canAnswer && listen.failures === 0 ? <p className="text-lg">{w.listenFirst}</p> : null}
     </div>
   );
 }
@@ -741,8 +756,9 @@ export function PlacePicture({ kind }: { kind: "greenhouse" | "gate" | "boat" | 
 
 // --- the Spanish request -------------------------------------------------------------------
 
-export function RequestTask({ active, busy, act, telemetry }: { active: MissionActiveView; busy: boolean; act: Act; telemetry: SceneTelemetry }) {
+export function RequestTask({ active, busy, act, telemetry, lang = "de", speakerName = "Rosa", onSaid }: { active: MissionActiveView; busy: boolean; act: Act; telemetry: SceneTelemetry; /** Dec 7: the scene's language and the character he speaks to; `onSaid` = his sentence also goes to the character live. */ lang?: SceneLang; speakerName?: string; onSaid?: (text: string) => void }) {
   const p = active.produce!;
+  const w = uiWords(lang);
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const done = active.status !== "active";
@@ -752,14 +768,17 @@ export function RequestTask({ active, busy, act, telemetry }: { active: MissionA
   if (done) return null;
   const exhausted = active.phase === "exhausted";
   const say = () => {
-    if (!busy && text.trim()) void act(exhausted ? { a: "practice", step: active.id, response: text } : { a: "produce", step: active.id, response: text, modality: "typed" }).then((ok) => ok && setText(""));
+    if (!busy && text.trim()) {
+      if (!exhausted) onSaid?.(text.trim());
+      void act(exhausted ? { a: "practice", step: active.id, response: text } : { a: "produce", step: active.id, response: text, modality: "typed" }).then((ok) => ok && setText(""));
+    }
   };
   return (
     <div className="grid gap-4" data-testid="request-task" data-language={p.language}>
       <p className="text-xl leading-snug">{p.instruction}</p>
       {exhausted && p.shownSentence ? (
         <p className="rounded-2xl px-4 py-3 text-xl" style={{ background: "#eef1e8", borderLeft: `5px solid ${ACTION}` }} data-testid="request-shown">
-          So sagt man es: <strong lang={p.language}>{p.shownSentence}</strong>
+          {w.saidSo} <strong lang={p.language}>{p.shownSentence}</strong>
         </p>
       ) : null}
       <form
@@ -770,12 +789,12 @@ export function RequestTask({ active, busy, act, telemetry }: { active: MissionA
         }}
       >
         <label htmlFor="scene-request" data-fold="question" className="text-2xl font-semibold" lang={p.language}>
-          {exhausted ? "Schreib den Satz ab:" : p.frame.replace("___", "…")}
+          {exhausted ? (lang === "es" ? w.copy : "Schreib den Satz ab:") : p.frame.replace("___", "…")}
         </label>
         <input {...NO_TYPING_HELP} id="scene-request" data-fold="input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value.slice(0, 200))} lang={p.language} disabled={!!p.askMeaning || (exhausted && (p.practiceLeft ?? 1) === 0)} className="h-14 w-full max-w-xl rounded-xl border-2 px-3 text-xl" style={{ borderColor: "#8ba8a4" }} autoComplete="off" autoCorrect="off" spellCheck={false} data-testid="request-input" />
         <div>
           <button data-fold="primary" type="submit" className={btn} style={primary} disabled={busy || !text.trim() || !!p.askMeaning || (exhausted && (p.practiceLeft ?? 1) === 0)} data-testid="request-send">
-            {exhausted ? "Üben" : "Zu Rosa sagen"}
+            {exhausted ? w.practice : w.sayTo(speakerName)}
           </button>
         </div>
       </form>
@@ -784,11 +803,11 @@ export function RequestTask({ active, busy, act, telemetry }: { active: MissionA
       {p.practiceFeedback ? <Feedback tone="practice-wrong" text={p.practiceFeedback} /> : null}
       {p.askMeaning ? (
         <div className="grid gap-2 rounded-2xl px-4 py-3" style={{ background: WARN_BG }} data-testid="ask-meaning">
-          <p className="text-lg">Welches Wort meinst du mit «{p.askMeaning.given}»?</p>
+          <p className="text-lg">{w.which(p.askMeaning.given)}</p>
           <div className="flex flex-wrap gap-2">
             {p.askMeaning.options.map((o) => (
               <button key={o.word} type="button" className={btn} style={secondary} disabled={busy} onClick={() => void act({ a: "meaning", step: active.id, word: o.word })}>
-                {o.word} ({o.meaningDe})
+                {lang === "es" ? o.word : `${o.word} (${o.meaningDe})`}
               </button>
             ))}
           </div>
@@ -796,13 +815,13 @@ export function RequestTask({ active, busy, act, telemetry }: { active: MissionA
       ) : null}
       {exhausted ? (
         <button type="button" className={cn(btn, "justify-self-start")} style={secondary} disabled={busy} onClick={() => void act({ a: "later", step: active.id })} data-testid="request-later">
-          Fürs nächste Mal aufheben
+          {w.keep}
         </button>
       ) : (
         <div className="mt-2 grid gap-3 border-t pt-5" style={{ borderColor: "#dce5df" }} data-testid="hint-area">
           {p.wordBank ? (
             <div className="grid gap-2 rounded-2xl p-4" style={{ background: "#edf4e6" }} data-testid="hint">
-              <p className="text-lg">Diese Wörter kannst du verwenden:</p>
+              <p className="text-lg">{w.words}</p>
               <div className="flex flex-wrap gap-2">
                 {/* Nov 8: words to read and type himself: display only, never clickable or insertable. */}
                 {p.wordBank.map((w) => (
@@ -814,7 +833,7 @@ export function RequestTask({ active, busy, act, telemetry }: { active: MissionA
             </div>
           ) : p.bankLocked ? null : (
             <button type="button" className={cn(btn, "justify-self-start")} style={secondary} disabled={busy} onClick={() => { telemetry("hint-open"); void act({ a: "support", step: active.id, kind: "word-bank" }); }} data-testid="hint-open">
-              💡 Hinweis: Wörter zeigen
+              {w.showWords}
             </button>
           )}
         </div>

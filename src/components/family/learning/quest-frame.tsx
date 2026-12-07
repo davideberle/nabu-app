@@ -25,6 +25,8 @@ import { NoktMic, submitOnEnter, type NoktTranscribe } from "./nokt-panel";
 import { useStorySpeech } from "./narration";
 import { characterPortrait } from "./mission-world";
 import { QuestPicture } from "./quest-pictures";
+import { PanelWithLine } from "./comic-frame";
+import { COMIC_ART } from "./quest-pictures";
 
 import type { Act } from "./mission-world";
 import type { QuestDebriefNumbers } from "@/lib/family-learning-state";
@@ -72,7 +74,80 @@ export function Kasse({ kasse }: { kasse: QuestView["kasse"] }) {
   );
 }
 
+/**
+ * Dec 7 (BUILD-BRIEF A2): the objectives as numbered steps on a path, like a quest map — done steps ticked, the current one
+ * glowing, later ones dimmed. `row` on the cards, `column` in the quest log beside the map.
+ */
+function QuestPath({ quest, layout = "row" }: { quest: QuestView; layout?: "row" | "column" }) {
+  const current = quest.objectives.findIndex((o) => !o.done);
+  return (
+    <ol className={layout === "row" ? "relative grid gap-2" : "relative grid gap-2"} style={layout === "row" ? { gridTemplateColumns: `repeat(${quest.objectives.length}, minmax(0, 1fr))` } : undefined} data-testid="quest-objectives" data-layout={layout}>
+      {layout === "row" ? <span aria-hidden className="absolute left-[10%] right-[10%] top-7 border-t-4 border-dashed" style={{ borderColor: "#c9b28c" }} /> : <span aria-hidden className="absolute bottom-6 left-6 top-6 border-l-4 border-dashed" style={{ borderColor: "#c9b28c" }} />}
+      {quest.objectives.map((o, i) => {
+        const state = o.done ? "done" : i === current ? "current" : "later";
+        return (
+          <li key={o.id} className={layout === "row" ? "relative grid justify-items-center gap-2 text-center" : "relative flex items-center gap-3"} data-testid={`quest-objective-${o.id}`} data-done={o.done ? "true" : "false"} data-state={state} style={{ opacity: state === "later" ? 0.55 : 1 }}>
+            <span className="relative z-10 inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-4 text-2xl font-black" style={{ borderColor: state === "done" ? "#42864f" : state === "current" ? "#e0a020" : "#b9ab90", background: state === "done" ? "#42864f" : state === "current" ? "#fff3c4" : "#ffffff", color: state === "done" ? "white" : "#5a4320", boxShadow: state === "current" ? "0 0 0 6px rgba(224,160,32,0.35)" : undefined }} aria-hidden>
+              {state === "done" ? "✓" : i + 1}
+            </span>
+            <span className={layout === "row" ? "text-base font-semibold leading-tight" : "text-lg font-semibold leading-tight"}>{o.label}</span>
+            <span className="sr-only">{o.done ? "erledigt" : state === "current" ? "jetzt dran" : "kommt später"}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Dec 7 (BUILD-BRIEF A2): the reward as drawn icons — Inseltaler, the new thing on the island, the journal page, the chapter star. */
+function RewardIcon({ kind }: { kind: "taler" | "basin" | "feeder" | "gift" | "journal" | "star" }) {
+  const stroke = "#3b2410";
+  return (
+    <svg viewBox="0 0 64 64" className="h-14 w-14" aria-hidden>
+      {kind === "taler" ? (
+        <g><circle cx={28} cy={36} r={20} fill="#e6c766" stroke={stroke} strokeWidth={3} /><circle cx={38} cy={26} r={20} fill="#f0d27a" stroke={stroke} strokeWidth={3} /><text x={38} y={34} textAnchor="middle" fontSize={22} fontWeight={800} fill="#6b5216">T</text></g>
+      ) : kind === "basin" ? (
+        <g><path d="M 6 26 L 58 26 L 52 54 L 12 54 Z" fill="#c9a26b" stroke={stroke} strokeWidth={3} /><path d="M 10 32 L 54 32 L 50 50 L 14 50 Z" fill="#3f8fb8" /><path d="M 12 36 Q 20 32 28 36 T 44 36 T 52 36" stroke="#d8f0f8" strokeWidth={2.5} fill="none" /><path d="M 32 40 l 0 8 M 28 44 l 4 4 l 4 -4" stroke="#ffffff" strokeWidth={2.5} fill="none" /></g>
+      ) : kind === "feeder" ? (
+        <g><path d="M 10 30 Q 32 60 54 30 Z" fill="#6f8fb0" stroke={stroke} strokeWidth={3} /><ellipse cx={32} cy={30} rx={20} ry={5} fill="#d2553b" stroke={stroke} strokeWidth={2} /></g>
+      ) : kind === "journal" ? (
+        <g><rect x={12} y={8} width={40} height={50} rx={4} fill="#f6efdf" stroke={stroke} strokeWidth={3} /><rect x={12} y={8} width={8} height={50} fill="#c0503d" stroke={stroke} strokeWidth={3} /><path d="M 26 22 h 18 M 26 30 h 18 M 26 38 h 12" stroke="#9b8558" strokeWidth={3} /><path d="M 40 44 h 6 v -6 h 4 v 6 h 6 v 4 h -6 v 6 h -4 v -6 h -6 Z" fill="#c0503d" transform="translate(-6 -2) scale(0.9)" /></g>
+      ) : kind === "star" ? (
+        <path d="M 32 5 L 40 23 L 59 24 L 44 37 L 49 56 L 32 45 L 15 56 L 20 37 L 5 24 L 24 23 Z" fill="#f2c230" stroke={stroke} strokeWidth={3} strokeLinejoin="round" />
+      ) : (
+        <g><rect x={10} y={26} width={44} height={30} rx={3} fill="#e07a5f" stroke={stroke} strokeWidth={3} /><rect x={6} y={18} width={52} height={10} rx={3} fill="#f2a07f" stroke={stroke} strokeWidth={3} /><path d="M 32 18 v 38" stroke="#f2c230" strokeWidth={5} /></g>
+      )}
+    </svg>
+  );
+}
+
+const itemIcon = (label: string) => (/becken|pool/i.test(label) ? "basin" : /futter|napf|waage/i.test(label) ? "feeder" : "gift");
+
+export function RewardIcons({ quest, compact = false }: { quest: QuestView; compact?: boolean }) {
+  const items: { kind: Parameters<typeof RewardIcon>[0]["kind"]; label: string }[] = [
+    { kind: "taler", label: `${quest.reward.taler} Inseltaler` },
+    ...quest.reward.items.map((i) => ({ kind: itemIcon(i) as "basin" | "feeder" | "gift", label: i })),
+    { kind: "journal", label: quest.reward.journal },
+    { kind: "star", label: `Kapitel: Quest ${quest.chapter.quest} von ${quest.chapter.quests}` },
+  ];
+  return (
+    <div className="grid gap-1" data-testid="quest-reward">
+      <p className="text-sm font-bold uppercase tracking-wide" style={{ color: "#8a5a12" }}>Belohnung</p>
+      <ul className={compact ? "grid grid-cols-2 gap-2" : "grid grid-cols-2 gap-3 sm:grid-cols-4"}>
+        {items.map((it) => (
+          <li key={it.label} className="flex flex-col items-center gap-1 rounded-2xl px-2 py-2 text-center" style={{ background: "#fbf3dc" }} data-reward={it.kind}>
+            <RewardIcon kind={it.kind} />
+            <span className={compact ? "text-sm font-semibold leading-tight" : "text-base font-semibold leading-tight"}>{it.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Objectives({ quest, highlight = null }: { quest: QuestView; highlight?: string | null }) {
+  // Dec 7: every quest shows its objectives as the numbered path (the Visit 12 checklist look is retired; content unchanged).
+  if (highlight === null) return <QuestPath quest={quest} />;
   return (
     <ul className="grid gap-1.5" data-testid="quest-objectives">
       {quest.objectives.map((o) => (
@@ -105,7 +180,7 @@ export function QuestLog({ quest, characters }: { quest: QuestView; characters: 
         <h2 id="quest-log-title" className="text-2xl font-bold">{quest.name}</h2>
         <p className="text-lg">{quest.goal}</p>
       </div>
-      <Objectives quest={quest} />
+      <QuestPath quest={quest} layout="column" />
       {quest.waiting.length && !quest.complete ? (
         <div data-testid="quest-waiting">
           <p className="text-sm font-semibold">Wer wartet wo?</p>
@@ -120,7 +195,7 @@ export function QuestLog({ quest, characters }: { quest: QuestView; characters: 
         </div>
       ) : null}
       <Kasse kasse={quest.kasse} />
-      <Reward reward={quest.reward} />
+      <RewardIcons quest={quest} compact />
       <ChapterBar chapter={quest.chapter} />
     </section>
   );
@@ -131,7 +206,7 @@ export function QuestCard({ quest, characters, onAccept }: { quest: QuestView; c
   const giver = characters.find((c) => c.id === quest.giver.id) ?? null;
   return (
     <div className="fixed inset-0 z-40 grid place-items-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="quest-card-title" data-testid="quest-card">
-      <div className={`${card} grid w-full max-w-lg gap-3`} style={{ ...cardStyle, border: "4px solid #e0a020" }}>
+      <div className={`${card} grid w-full max-w-3xl gap-4`} style={{ ...cardStyle, border: "4px solid #e0a020" }}>
         <div className="flex items-center gap-3">
           <Face c={giver} />
           <div>
@@ -139,9 +214,9 @@ export function QuestCard({ quest, characters, onAccept }: { quest: QuestView; c
             <h2 id="quest-card-title" className="text-3xl font-bold">{quest.name}</h2>
           </div>
         </div>
-        <p className="text-xl">{quest.goal}</p>
-        <Objectives quest={quest} />
-        <Reward reward={quest.reward} />
+        <p className="text-xl"><span className="font-semibold">Ziel:</span> {quest.goal}</p>
+        <QuestPath quest={quest} />
+        <RewardIcons quest={quest} />
         <button type="button" className={btn} style={primary} onClick={onAccept} data-testid="quest-accept" autoFocus>
           Los geht&apos;s
         </button>
@@ -166,19 +241,24 @@ export function ObjectiveToast({ quest, objective, characters, onDone }: { quest
   }, [objective]);
   const change = o.world ? quest.changes[quest.changes.length - 1] ?? null : null;
   return (
-    <div className="fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(36rem,calc(100%-2rem))]" role="status" data-testid="objective-toast" data-objective={objective}>
+    <div className={o.panel ? "fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(52rem,calc(100%-2rem))]" : "fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(36rem,calc(100%-2rem))]"} role="status" data-testid="objective-toast" data-objective={objective}>
       <div className={`${card} grid gap-2`} style={{ ...cardStyle, border: "3px solid #42864f" }}>
+        {o.panel ? <PanelWithLine panel={o.panel.panel} crop={o.panel.crop} line={{ speaker: o.line.speaker ?? quest.giver.id, text: o.line.text, language: o.line.language }} characters={characters} maxH="38vh" /> : null}
         <p className="flex items-center gap-2 text-lg font-bold" style={{ color: "#2f6b3a" }}>
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white" style={{ background: "#42864f" }} aria-hidden>✓</span>
           {o.label}
         </p>
-        <div className="flex items-center gap-3">
-          <Face c={giver} size="h-12 w-12" />
-          <div>
-            <p className="text-sm font-bold">{giver?.name}</p>
-            <p className="text-lg" lang={o.line.language} data-testid="objective-line">{o.line.text}</p>
+        {o.panel ? (
+          <p className="sr-only" lang={o.line.language} data-testid="objective-line">{o.line.text}</p>
+        ) : (
+          <div className="flex items-center gap-3">
+            <Face c={giver} size="h-12 w-12" />
+            <div>
+              <p className="text-sm font-bold">{giver?.name}</p>
+              <p className="text-lg" lang={o.line.language} data-testid="objective-line">{o.line.text}</p>
+            </div>
           </div>
-        </div>
+        )}
         {change ? <p className="text-base" data-testid="objective-change">Auf der Insel: {change}</p> : null}
         <button type="button" className={btn} style={primary} disabled={speaking} onClick={onDone} data-testid="objective-continue" data-waiting={speaking ? "narration" : undefined}>
           Weiter
@@ -223,9 +303,13 @@ export function QuestComplete({ quest, busy, onContinue }: { quest: QuestView; b
   }, []);
   return (
     <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="quest-complete-title" data-testid="quest-complete">
-      <div className={`${card} grid w-full max-w-xl gap-4`} style={{ ...cardStyle, border: "4px solid #e0a020", background: "#fffdf5" }}>
+      <div className={`${card} grid w-full ${quest.completePanel ? "max-w-4xl" : "max-w-xl"} gap-4`} style={{ ...cardStyle, border: "4px solid #e0a020", background: "#fffdf5" }}>
+        {quest.completePanel && COMIC_ART[quest.completePanel] ? (
+          // eslint-disable-next-line @next/next/no-img-element -- the «Quest abgeschlossen!» comic panel (no bubble; the fanfare plays)
+          <img src={COMIC_ART[quest.completePanel].src} alt="" className="mx-auto max-h-[34vh] w-auto rounded-2xl border-4" style={{ borderColor: "#1d1d1d" }} data-testid="quest-complete-panel" />
+        ) : null}
         <div className="text-center">
-          <p className="text-5xl" aria-hidden>🏆</p>
+          <p className={quest.completePanel ? "sr-only" : "text-5xl"} aria-hidden>🏆</p>
           <h2 id="quest-complete-title" className="text-4xl font-bold" style={{ color: "#8a5a12" }}>Quest abgeschlossen!</h2>
           <p className="text-2xl font-semibold">{quest.name}</p>
         </div>
@@ -236,6 +320,7 @@ export function QuestComplete({ quest, busy, onContinue }: { quest: QuestView; b
             <ul className="list-disc pl-6 text-lg">{quest.changes.map((c) => <li key={c}>{c}</li>)}</ul>
           </div>
         ) : null}
+        {quest.frame === 2 ? <RewardIcons quest={quest} /> : null}
         <div className="grid gap-2 rounded-2xl p-3" style={{ background: "#fbf3dc" }} data-testid="quest-complete-reward">
           <p className="text-lg font-semibold">Belohnung</p>
           <p className="text-lg">+{quest.reward.taler} Inseltaler in der Inselkasse{quest.reward.items.length ? ` · ${quest.reward.items.join(", ")}` : ""}</p>

@@ -76,6 +76,8 @@ export function NoktTalk({
   sentenceKey = null,
   onWaitingChange,
   speaker = null,
+  inject = null,
+  inputHidden = false,
 }: {
   child: ChildId;
   purpose: NoktTalkPurpose;
@@ -125,6 +127,13 @@ export function NoktTalk({
    * its own language and voice; the engine behind it is never named on screen (also not in a failure line).
    */
   speaker?: { name: string; portrait: string | null; language: "de" | "es" | "en"; id?: string; gender?: StoryGender | null } | null;
+  /**
+   * Dec 7 (Visit 13, BUILD-BRIEF A5): his sentence from the task's own box also goes to the character live (a new `key` = one
+   * new turn). The app still scores the task; the live reply only talks.
+   */
+  inject?: { key: string; text: string; via: "typed" | "voice" } | null;
+  /** Dec 7: he types in the task's box, not here (the live request step). */
+  inputHidden?: boolean;
 }) {
   const who = speaker?.name ?? "Nokt";
   // Dec 3 review: a character never hands over to a German app hint — without a reply it says its own reviewed line.
@@ -280,6 +289,18 @@ export function NoktTalk({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentenceKey, waiting, closed, over]);
 
+  // Dec 7: a sentence he said in the task's own box goes to the character as his turn (once per key).
+  const injected = useRef<string | null>(null);
+  useEffect(() => {
+    if (!inject || injected.current === inject.key || closed || over) return;
+    injected.current = inject.key;
+    if (waiting) abortRef.current?.abort();
+    setLines((l) => [...l, { role: "child", text: inject.text, via: inject.via, at: new Date().toISOString(), key: newId("c") }]);
+    onLine?.({ role: "child", text: inject.text });
+    void run(inject.text, inject.via);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inject?.key]);
+  const es = speaker?.language === "es";
   const send = () => {
     const text = draft.trim();
     if (!text || waiting || closed || over) return;
@@ -311,12 +332,12 @@ export function NoktTalk({
   const shown = layout === "focus" ? [lastNokt, childAfter].filter((x): x is Line => !!x) : lines;
   const line = (t: Line, big = false) => (
     <li key={t.key} className={`rounded-xl px-3 py-2 ${big ? "text-xl leading-snug" : "text-lg"}`} style={{ background: t.role === "nokt" ? "#edf4e6" : t.role === "app" ? "#fff8e1" : "#f3f4f1" }} data-role={t.role}>
-      <span className="text-sm font-bold">{t.role === "nokt" ? who : t.role === "app" ? "Hinweis der App" : t.via === "sentence" ? "Dein Satz" : t.via === "choice" ? "Du hast gewählt" : "Du"}{t.role === "child" && t.via === "voice" ? " (gesprochen)" : ""}</span>
+      <span className="text-sm font-bold">{t.role === "nokt" ? who : t.role === "app" ? "Hinweis der App" : t.via === "sentence" ? "Dein Satz" : t.via === "choice" ? "Du hast gewählt" : es ? "Tú" : "Du"}{t.role === "child" && t.via === "voice" ? (es ? " (hablado)" : " (gesprochen)") : ""}</span>
       <br />
       {t.text}
       {t.role === "nokt" ? (
         <button type="button" className="ml-2 text-base underline" onClick={() => void say(t.text, !!t.reviewed)} data-testid="nokt-talk-repeat">
-          Nochmal anhören
+          {es ? "Escuchar otra vez" : "Nochmal anhören"}
         </button>
       ) : null}
     </li>
@@ -343,7 +364,7 @@ export function NoktTalk({
       <ol ref={listRef} className={scrollLines ? "grid max-h-[min(42dvh,26rem)] gap-2 overflow-y-auto overscroll-contain" : "grid gap-2"} aria-live="polite" data-testid={layout === "focus" ? "nokt-talk-current" : "nokt-talk-transcript"}>
         {lines.length === 0 && PLACEHOLDER[purpose] && !waiting ? <li className="text-lg">{PLACEHOLDER[purpose]}</li> : null}
         {shown.map((t) => line(t, layout === "focus" && t.role !== "child"))}
-        {waiting ? <li className="text-lg italic" data-testid="nokt-talk-waiting">{lines.length === 0 && waitingLine ? waitingLine : `${who} überlegt …`}</li> : null}
+        {waiting ? <li className="text-lg italic" data-testid="nokt-talk-waiting">{lines.length === 0 && waitingLine ? waitingLine : es ? `${who} piensa …` : `${who} überlegt …`}</li> : null}
       </ol>
       {choices?.length && !closed && !over ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Ideen für das nächste Mal" data-testid="nokt-talk-choices">
@@ -358,7 +379,7 @@ export function NoktTalk({
           </button>
         </div>
       ) : null}
-      {closed || over ? null : (
+      {closed || over || inputHidden ? null : (
         <>
           {transcribe ? (
             <NoktMic

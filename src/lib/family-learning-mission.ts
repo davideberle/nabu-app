@@ -751,6 +751,8 @@ export function analyzeProduction(p: MissionProduce, response: string): Producti
  */
 export function repairLine(p: MissionProduce, corrections: { given: string; meant: string }[]): string {
   const notes = corrections.map((c) => p.repairWords.find((w) => w.word === c.meant)?.spellingNote).filter((x): x is string => !!x);
+  // Dec 7 (frame 2): a Spanish scene repairs in Spanish (the German is behind «Was heisst das?»).
+  if (p.de) return [p.nearMiss?.ack ?? "", ...notes.slice(0, 1), "Escribe la frase otra vez."].filter(Boolean).join(" ");
   if (p.nearMiss) return [p.nearMiss.ack, ...notes.slice(0, 1), "Schreib den Satz noch einmal."].join(" ");
   return [`Du möchtest sagen: ${p.sentenceDe}`, ...notes, "Versuch den Satz noch einmal."].join(" ");
 }
@@ -1276,7 +1278,11 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       if (cur && run.steps[cur.id]?.status === "active") throw new MissionOpError("not-allowed", "finish this step first");
       run.active = null;
       const st = statuses();
-      const nextId = cur ? nextInObjective(def.quest.objectives, def.steps.map((x) => x.id), cur.id, (id) => st[id] === "available" || st[id] === "active") : null;
+      const openId = (id: string) => st[id] === "available" || st[id] === "active";
+      const inObjective = (id: string) => def.quest!.objectives.some((o) => o.steps.includes(id));
+      // Inside an objective: its next open step. Outside (the typing warm-up, the Krankenakte): the next open step at the same
+      // place that also belongs to no objective (typing → briefing, Krankenakte → «Quest abgeschlossen!»).
+      const nextId = !cur ? null : inObjective(cur.id) ? nextInObjective(def.quest.objectives, def.steps.map((x) => x.id), cur.id, openId) : def.steps.find((x) => x.id !== cur.id && !inObjective(x.id) && x.place === cur.place && openId(x.id))?.id ?? null;
       if (nextId) {
         const nx = stepDef(def, nextId);
         if (run.position !== nx.place) {
@@ -2625,7 +2631,7 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
     const qs = r.questions[q.id];
     const tries = r.attempts.filter((a) => a.questionId === q.id);
     const last = tries[tries.length - 1];
-    return { id: q.id, prompt: q.prompt, kind: q.kind, options: q.options ? questOrder(def, run, step.id, q.id, q.options) : null, status: qs?.status ?? "open", tries: tries.length, hint: qs?.status === "open" && last && last.correct === false ? q.retryHint : null, shownAnswer: qs?.status === "given" ? q.answer : null, lastWrong: last && last.correct === false ? last.raw : null, ...(q.picture || q.pictures ? { picture: q.picture ?? null, pictures: q.pictures ?? null } : {}), ...((step.book || q.kind === "multi") && qs && qs.status !== "open" ? { resolved: q.answer } : {}),
+    return { id: q.id, prompt: q.prompt, kind: q.kind, options: q.options ? (step.dives ? [...q.options] : questOrder(def, run, step.id, q.id, q.options)) : null, status: qs?.status ?? "open", tries: tries.length, hint: qs?.status === "open" && last && last.correct === false ? q.retryHint : null, shownAnswer: qs?.status === "given" ? q.answer : null, lastWrong: last && last.correct === false ? last.raw : null, ...(q.picture || q.pictures ? { picture: q.picture ?? null, pictures: q.pictures ?? null } : {}), ...((step.book || q.kind === "multi") && qs && qs.status !== "open" ? { resolved: q.answer } : {}),
       // Nov 22 (Isabel Visit 7): the new answer kinds. The right order only once it was taught (the explanation played) or the
       // question is resolved; the first picture after a miss; the letter tiles only after the recorded help; her ordering before.
       ...(q.kind === "order" ? { order: r.plays > 0 || (qs && qs.status !== "open") ? q.answer.split("|") : null, firstShown: qs?.status === "open" && tries.length > 0 ? q.answer.split("|")[0] : null } : {}),
@@ -2659,7 +2665,7 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
     const feedback = r.status !== "active" || !a ? null : a.kind === "lexical" || a.kind === "noncanonical" ? p.feedback.lexical : a.kind === "distractor" ? p.feedback.distractor : a.kind === "unclear" ? p.feedback.unclear : null;
     const practiceFails = r.practiceFails ?? 0;
     const lastPractice = [...r.attempts].reverse().find((x) => x.kind === "practice");
-    produce = { language: p.language, frame: p.frame, instruction: p.instruction, wordBank: has("word-bank") ? p.wordBank : null, bankLocked: !!p.bankAfterAttempt && !answers.length, feedback, repairLine: r.repairLine ?? null, askMeaning: r.phase === "ask-meaning" ? r.pendingMeaning ?? null : null, shownSentence: has("answer-shown") ? p.accepted[0] : null, tries: answers.filter((x) => x.correct !== true).length, maxTries: def.rules.maxProduceAttempts, lastResponse: lastAnswer?.raw ?? null, practiceFeedback: r.status === "active" && lastPractice && lastPractice.correct !== true ? (practiceFails >= (def.rules.maxPracticeAttempts ?? 2) ? "Der Satz stimmt noch nicht ganz. Heb ihn fürs nächste Mal auf, dann üben wir ihn wieder." : "Noch nicht ganz gleich. Schau den Satz oben genau an und schreib ihn noch einmal.") : null, practiceLeft: Math.max(0, (def.rules.maxPracticeAttempts ?? 2) - practiceFails) };
+    produce = { language: p.language, frame: p.frame, instruction: p.instruction, wordBank: has("word-bank") ? p.wordBank : null, bankLocked: !!p.bankAfterAttempt && !answers.length, feedback, repairLine: r.repairLine ?? null, askMeaning: r.phase === "ask-meaning" ? r.pendingMeaning ?? null : null, shownSentence: has("answer-shown") ? p.accepted[0] : null, tries: answers.filter((x) => x.correct !== true).length, maxTries: def.rules.maxProduceAttempts, lastResponse: lastAnswer?.raw ?? null, practiceFeedback: r.status === "active" && lastPractice && lastPractice.correct !== true ? (practiceFails >= (def.rules.maxPracticeAttempts ?? 2) ? (p.de ? "La frase todavía no está bien. La guardamos para la próxima vez." : "Der Satz stimmt noch nicht ganz. Heb ihn fürs nächste Mal auf, dann üben wir ihn wieder.") : p.de ? "Todavía no es igual. Mira bien la frase de arriba y escríbela otra vez." : "Noch nicht ganz gleich. Schau den Satz oben genau an und schreib ihn noch einmal.") : null, practiceLeft: Math.max(0, (def.rules.maxPracticeAttempts ?? 2) - practiceFails) };
   }
   const listen = step.kind === "listen" && step.text
     ? { language: step.text.language, plays: r.plays, completedPlays: r.completedPlays ?? 0, failures: r.playFailures ?? 0, script: has("transcript") ? step.text.body : null, transcriptShown: has("transcript"), translation: has("translation") ? step.text.de ?? null : null, translationShown: has("translation"), ...(def.presentation === "map" ? { noPictures: true } : {}), ...(step.priorKnowledge ? { priorKnowledge: { know: step.priorKnowledge.know, show: step.priorKnowledge.show, right: step.priorKnowledge.right, wrong: step.priorKnowledge.wrong, order: step.priorKnowledge.order, claimed: has("prior-claim") } } : {}), ...(step.listenOptional ? { optional: true } : {}) }
@@ -2760,8 +2766,24 @@ function solveView(def: MissionDef, step: MissionStep, r: MissionStepRun, tutorA
     const lastPractice = practices[practices.length - 1];
     const taughtShown = pr.phase === "taught";
     const value = pr.status === "correct" ? part.answer : taughtShown ? part.answer : null;
-    const feedback: SolvePartView["feedback"] =
-      pr.status === "correct"
+    // Dec 7 (frame 2): a Spanish scene gives its feedback in Spanish.
+    const esScene = def.quest?.frame === 2 && stepLanguage(step as unknown as Record<string, unknown>, def.characters as unknown as Record<string, unknown>[]) === "es";
+    const again = lastMain?.repeatOf ? (esScene ? `Otra vez ${lastMain.raw}. ` : `Das ist wieder ${lastMain.raw}. `) : "";
+    const feedback: SolvePartView["feedback"] = esScene
+      ? pr.status === "correct"
+        ? { tone: "success", text: `¡Correcto! ${part.answer} ${part.unit}.` }
+        : pr.status === "taught"
+          ? { tone: "taught", text: `Eso es: ${part.answer} ${part.unit}. Lo resolvimos juntos.` }
+          : pr.status === "unresolved"
+            ? { tone: "taught", text: "Lo guardamos para la próxima vez." }
+            : taughtShown && lastPractice && lastPractice.correct === false
+              ? { tone: "practice-wrong", text: pr.practiceFails >= (def.rules.maxPracticeAttempts ?? 2) ? "Todavía no. Guardamos la pregunta para la próxima vez." : "Todavía no. Mira la solución arriba y escribe el número." }
+              : taughtShown
+                ? null
+                : lastMain && lastMain.correct === false
+                  ? { tone: pr.phase === "stuck" ? "stuck" : "retry", text: `${again}${pr.phase === "stuck" ? part.stuck : part.recheck}` }
+                  : null
+      : pr.status === "correct"
         ? { tone: "success", text: `Richtig! ${part.answer} ${part.unit}.` }
         : pr.status === "taught"
           ? { tone: "taught", text: `Genau, ${part.answer} ${part.unit}. Das haben wir zusammen gelöst.` }

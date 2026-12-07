@@ -546,6 +546,11 @@ export function questReportLines(state: MissionState, content: LearningContent, 
     if (r?.reason) out.push(`Warum? ${step.id}: ${reasonLabel(r.reason)}${r.reason.tries.length ? ` — seine Worte: ${r.reason.tries.map((t) => `«${t.text}»`).join(", ")}` : ""}.`);
     if (step.kind === "write" && r?.task?.rounds.length) out.push(`Schreiben gegen die Aufgabe ${step.id}: ${r.task.rounds.length} Fassung(en), ${r.task.modelAt ? "Mustertext gezeigt, mit Hilfe geschrieben" : "selbst geschrieben"}; letzte Fassung: «${r.task.rounds[r.task.rounds.length - 1].text}».`);
   }
+  // Dec 7 (quest frame 2): every «Was heisst das?» tap in a Spanish/English scene is help, and the parent sees where.
+  if (q.frame === 2) {
+    const translated = def.steps.filter((step) => run.steps[step.id]?.support.some((x) => x.kind === "translation")).map((step) => `${step.id} (${step.title})`);
+    out.push(translated.length ? `«Was heisst das?» angetippt (deutsche Übersetzung, zählt als Hilfe): ${translated.join(", ")}.` : "«Was heisst das?» (deutsche Übersetzung): nie angetippt.");
+  }
   for (const d of (state.debriefs ?? []).filter((x) => x.visit === visitId && x.quest === q.id)) {
     out.push(`Rückblick-Gespräch — am kniffligsten: «${d.tricky ?? ""}»; als Nächstes: «${d.next ?? ""}»${d.placement ? ` (eingeordnet: ${d.placement.kind === "unsure" ? "weiss es noch nicht" : d.placement.title ?? "andere Idee"})` : ""}.`);
   }

@@ -47,6 +47,7 @@ import { MissionWorldChanges } from "./mission-world-changes";
 import type { WorldMarker } from "./expedition-world";
 import { useStorySpeech } from "./narration";
 import { QuestPicture } from "./quest-pictures";
+import { ComicPanel, LineStack, StepPictures, useLineSequence, WhatMeans } from "./comic-frame";
 import { questTaskPanel } from "@/lib/family-learning-quest";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
 
@@ -889,14 +890,22 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
   // Nov 8: one layout for both children. The banner carries the scene's character and its one current line; a character's short
   // line in English or Spanish is spoken by its own recorded voice (never skipped: the buttons wait for it).
   const bannerLine = (finished ? active.done[0] : active.intro[0]) ?? null;
+  // Dec 7 (quest frame 2): every line of the beat is said one after another (comic bubbles or a stack of lines); the single
+  // banner line below is the Dec 3 frame.
+  const frame2 = active.sceneLanguage !== undefined;
+  const seqLines = frame2 ? (finished ? active.done : active.intro) : [];
+  const seq = useLineSequence(seqLines, `${active.id}|${finished ? "done" : "intro"}`, mission.characters);
   // Quest frame (Dec 3, BUILD-BRIEF A3): in a quest every character line is spoken (German too), and «Weiter» waits for it.
-  const spoken = focused && bannerLine && bannerLine.speaker && (bannerLine.language !== "de" || !!mission.quest) ? bannerLine : null;
+  const spoken = !frame2 && focused && bannerLine && bannerLine.speaker && (bannerLine.language !== "de" || !!mission.quest) ? bannerLine : null;
   const story = useStorySpeech(mission.characters);
   const [replays, setReplays] = useState(0);
   const spokenKey = spoken ? `${active.id}|${finished ? "done" : "intro"}|${replays}` : "";
   const [spokenDone, setSpokenDone] = useState<string | null>(null);
-  const saying = !!spoken && spokenDone !== spokenKey;
-  const feedbackLock = saying && finished;
+  const saying = (!!spoken && spokenDone !== spokenKey) || (frame2 && seq.speaking);
+  const spotOpen = !!active.spot && !(active.spot.found || active.spot.shown);
+  // Dec 7 (frame 2): the answers also wait while the beat's lines are still being said (he listens first).
+  const linesLock = frame2 && !finished && seq.speaking && !storyLike;
+  const feedbackLock = (saying && finished) || linesLock;
   useEffect(() => {
     if (!spoken) return;
     let alive = true;
@@ -910,7 +919,23 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
   }, [spokenKey]);
   return (
     <section className={cn(card, "flex min-w-0 flex-col gap-3 p-3 sm:p-4")} style={cardStyle} aria-labelledby="mw-scene-title" data-testid="scene-panel" data-step={active.id} data-kind={active.kind} data-status={active.status} data-phase={active.phase} data-screen={focused ? "focused" : "full"}>
-      {active.kind === "typing-block" ? null : focused ? (
+      {active.kind === "typing-block" ? null : frame2 ? (
+        <div className="grid gap-3" data-testid="scene-frame2">
+          {active.comic ? (
+            <>
+              <ComicPanel comic={active.comic} lines={active.intro} characters={mission.characters} shown={finished ? active.intro.length : seq.shown} speaking={!finished && seq.speaking} />
+              <div className="flex items-center justify-end gap-2">
+                {!finished ? <button type="button" onClick={seq.replay} disabled={seq.speaking} className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-base font-semibold disabled:opacity-50" style={{ background: "#e7efd9" }} data-testid="scene-line-replay">🔊 Nochmal</button> : null}
+                {finished || locked ? null : <button type="button" onClick={() => void act({ a: "leave" })} className="inline-flex h-11 w-11 items-center justify-center rounded-full border-2 bg-white text-xl font-bold" aria-label="Zurück zur Insel" data-testid="scene-back">←</button>}
+              </div>
+              {finished ? <LineStack lines={active.done} characters={mission.characters} shown={seq.shown} speaking={seq.speaking} onReplay={seq.replay} onBack={null} /> : null}
+            </>
+          ) : (
+            <LineStack lines={seqLines} characters={mission.characters} shown={seq.shown} speaking={seq.speaking} onReplay={seq.replay} onBack={finished || locked ? null : () => void act({ a: "leave" })} />
+          )}
+          <WhatMeans active={active} busy={busy} act={act} />
+        </div>
+      ) : focused ? (
         <SceneBanner mission={mission} active={active} line={bannerLine} saying={saying} onReplay={spoken ? () => setReplays((n) => n + 1) : null} onBack={finished || locked ? null : () => void act({ a: "leave" })} />
       ) : (
         <SceneHeader view={view} mission={mission} active={active} placeLabel={placeLabel} />
@@ -919,16 +944,16 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
         {active.title}
       </h2>
       {active.kind !== "typing-block" && !focused ? <Lines lines={active.intro} mission={mission} /> : null}
-      {mission.quest && active.questPicture ? <div className="flex justify-center" data-testid="quest-scene-picture"><QuestPicture id={active.questPicture} className="h-56 w-full max-w-[420px]" /></div> : null}
+      {frame2 ? <StepPictures active={active} /> : mission.quest && active.questPicture ? <div className="flex justify-center" data-testid="quest-scene-picture"><QuestPicture id={active.questPicture} className="h-56 w-full max-w-[420px]" /></div> : null}
       {custom && storyLike ? custom : null}
       {active.kind === "outcome" && OUTCOME_ART[active.id] ? (
         // eslint-disable-next-line @next/next/no-img-element -- a fixed painted scene, served from /_next/static/media like the portraits
         <img src={OUTCOME_ART[active.id].src} width={OUTCOME_ART[active.id].width} height={OUTCOME_ART[active.id].height} alt="" className="h-auto w-full max-w-[360px] self-center" data-testid="outcome-art" data-art={active.id} />
       ) : null}
-      {storyLike ? <StoryTask active={active} busy={busy || saying || waiting} act={act} label={mission.presentation === "map" ? (active.kind === "outcome" ? "Fertig" : "Verstanden") : undefined} /> : null}
+      {storyLike ? <StoryTask active={active} busy={busy || saying || waiting || spotOpen} act={act} label={mission.presentation === "map" ? (active.kind === "outcome" ? "Fertig" : "Verstanden") : undefined} /> : null}
       {/* Nov 22 (both children): while the character's line that follows his answer plays (the done line of a finished beat), every
           answer control is locked and dimmed; «Weiter» already waits for it. Replay stays in the banner. */}
-      <fieldset disabled={feedbackLock} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", feedbackLock && "opacity-60")} data-testid="scene-answers" data-locked={feedbackLock ? "feedback" : "open"}>
+      <fieldset disabled={feedbackLock} className={cn("m-0 grid min-w-0 gap-3 border-0 p-0", feedbackLock && "opacity-60")} data-testid="scene-answers" data-locked={linesLock ? "lines" : feedbackLock ? "feedback" : "open"}>
       {custom && !storyLike ? custom : null}
       {!custom && (active.kind === "read" || active.kind === "listen") ? <QuestionTask child={child} active={active} busy={busy} act={act} speech={speech} characters={mission.characters} /> : null}
       {!custom && active.kind === "calc" ? <CalcTask active={active} busy={busy} act={act} /> : null}
@@ -938,14 +963,14 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
       {active.kind === "typing-block" && active.typing ? <TypingBlock block={active.typing} stepId={active.id} busy={busy} act={act} /> : null}
       {finished ? (
         <div className="grid gap-2" data-testid="scene-done">
-          {focused && active.kind !== "typing-block" ? null : <Lines lines={focused ? active.done.slice(0, 1) : active.done} mission={mission} />}
+          {(focused && active.kind !== "typing-block") || frame2 ? null : <Lines lines={focused ? active.done.slice(0, 1) : active.done} mission={mission} />}
           {active.home ? (
             <div className="rounded-2xl border-2 px-4 py-3" style={{ borderColor: "#6f8f5a", background: "#f2f8ec" }} data-testid="home-task">
               <p className="text-sm font-bold">🏡 Für zuhause</p>
               <p className="text-lg">{active.home.replace(/^Für zuhause:\s*/, "")}</p>
             </div>
           ) : null}
-          <button type="button" className={btnPrimary} style={btnPrimaryStyle} disabled={busy || saying || waiting} onClick={() => void act({ a: "leave" })} data-testid="scene-continue" data-fold="primary" data-waiting={saying ? "narration" : waiting ? "character" : undefined} autoFocus>
+          <button type="button" className={btnPrimary} style={btnPrimaryStyle} disabled={busy || saying || waiting} onClick={() => void act(frame2 ? { a: "next" } : { a: "leave" })} data-testid="scene-continue" data-fold="primary" data-waiting={saying ? "narration" : waiting ? "character" : undefined} autoFocus>
             {focused ? "Weiter →" : "Weiter auf der Insel →"}
           </button>
         </div>
