@@ -243,7 +243,7 @@ export function ObjectiveToast({ quest, objective, characters, onDone }: { quest
   return (
     <div className={o.panel ? "fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(52rem,calc(100%-2rem))]" : "fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(36rem,calc(100%-2rem))]"} role="status" data-testid="objective-toast" data-objective={objective}>
       <div className={`${card} grid gap-2`} style={{ ...cardStyle, border: "3px solid #42864f" }}>
-        {o.panel ? <PanelWithLine panel={o.panel.panel} crop={o.panel.crop} line={{ speaker: o.line.speaker ?? quest.giver.id, text: o.line.text, language: o.line.language }} characters={characters} maxH="38vh" /> : null}
+        {o.panel ? <PanelWithLine panel={o.panel.panel} crop={o.panel.crop} at={o.panel.bubble} line={{ speaker: o.line.speaker ?? quest.giver.id, text: o.line.text, language: o.line.language }} characters={characters} maxH="40vh" /> : null}
         <p className="flex items-center gap-2 text-lg font-bold" style={{ color: "#2f6b3a" }}>
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white" style={{ background: "#42864f" }} aria-hidden>✓</span>
           {o.label}
@@ -306,7 +306,7 @@ export function QuestComplete({ quest, busy, onContinue }: { quest: QuestView; b
       <div className={`${card} grid w-full ${quest.completePanel ? "max-w-4xl" : "max-w-xl"} gap-4`} style={{ ...cardStyle, border: "4px solid #e0a020", background: "#fffdf5" }}>
         {quest.completePanel && COMIC_ART[quest.completePanel] ? (
           // eslint-disable-next-line @next/next/no-img-element -- the «Quest abgeschlossen!» comic panel (no bubble; the fanfare plays)
-          <img src={COMIC_ART[quest.completePanel].src} alt="" className="mx-auto max-h-[34vh] w-auto rounded-2xl border-4" style={{ borderColor: "#1d1d1d" }} data-testid="quest-complete-panel" />
+          <img src={COMIC_ART[quest.completePanel].src} alt="" className="mx-auto max-h-[26vh] w-auto rounded-2xl border-4" style={{ borderColor: "#1d1d1d" }} data-testid="quest-complete-panel" />
         ) : null}
         <div className="text-center">
           <p className={quest.completePanel ? "sr-only" : "text-5xl"} aria-hidden>🏆</p>
@@ -320,14 +320,20 @@ export function QuestComplete({ quest, busy, onContinue }: { quest: QuestView; b
             <ul className="list-disc pl-6 text-lg">{quest.changes.map((c) => <li key={c}>{c}</li>)}</ul>
           </div>
         ) : null}
-        {quest.frame === 2 ? <RewardIcons quest={quest} /> : null}
+        {quest.frame === 2 ? (
+          <div className="grid gap-2" data-testid="quest-complete-reward">
+            <RewardIcons quest={quest} />
+            <Kasse kasse={quest.kasse} />
+          </div>
+        ) : (
         <div className="grid gap-2 rounded-2xl p-3" style={{ background: "#fbf3dc" }} data-testid="quest-complete-reward">
           <p className="text-lg font-semibold">Belohnung</p>
           <p className="text-lg">+{quest.reward.taler} Inseltaler in der Inselkasse{quest.reward.items.length ? ` · ${quest.reward.items.join(", ")}` : ""}</p>
           <p className="text-lg">{quest.reward.journal}</p>
           <Kasse kasse={quest.kasse} />
         </div>
-        <ChapterBar chapter={quest.chapter} />
+        )}
+        {quest.frame === 2 ? null : <ChapterBar chapter={quest.chapter} />}
         <button type="button" className={btn} style={primary} disabled={busy} onClick={onContinue} data-testid="quest-complete-continue" autoFocus>
           Weiter
         </button>
@@ -586,7 +592,7 @@ export function QuestDebrief({ debrief, busy, transcribe, onFinish }: { debrief:
                 <Face c={host} size="h-10 w-10" />
                 <p className="rounded-2xl bg-white px-4 py-2 text-lg shadow-sm" style={{ border: "1px solid #e3e0d6" }}>{l.text}</p>
               </div>
-              {l.picture ? <div className="ml-12" data-testid="quest-cliffhanger"><QuestPicture id={l.picture} className="h-48 w-full max-w-[360px]" /></div> : null}
+              {l.picture ? <div className="ml-12" data-testid="quest-cliffhanger"><QuestPicture id={l.picture} className={COMIC_ART[l.picture] ? "max-h-[46vh] w-full max-w-[720px] border-4 border-black" : "h-48 w-full max-w-[360px]"} /></div> : null}
             </li>
           ) : (
             <li key={i} className="ml-14 rounded-2xl px-4 py-2 text-lg" style={{ background: "#e3eef6" }} data-role="child">{l.text}</li>

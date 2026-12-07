@@ -26,6 +26,9 @@ import photoGhostNet from "@/assets/family-learning/comic/photo-ghost-net.webp";
 import photoLoggerheadDiving from "@/assets/family-learning/comic/photo-loggerhead-diving.webp";
 import photoRehabPool from "@/assets/family-learning/comic/photo-rehab-pool.webp";
 import shelfGuantes from "@/assets/family-learning/comic/shelf-guantes.webp";
+import portraitBaumann from "@/assets/family-learning/comic/portrait-baumann.webp";
+import portraitRosa from "@/assets/family-learning/comic/portrait-rosa.webp";
+import portraitMateo from "@/assets/family-learning/comic/portrait-mateo.webp";
 import { COMIC_PHOTO_CREDITS } from "@/lib/family-learning-comic";
 
 export const QUEST_PHOTOS: Record<string, StaticImageData> = {
@@ -57,6 +60,10 @@ export const COMIC_ART: Record<string, StaticImageData> = {
   "diagram-flipper-count": diagramHandFlipper,
   "shelf-guantes": shelfGuantes,
 };
+
+/** Dec 7: the sidebar portraits cropped from the comic panels (content names them `comic:<id>`; bundled, so the children's
+ *  account can load them like every other static picture). */
+export const COMIC_PORTRAITS: Record<string, StaticImageData> = { baumann: portraitBaumann, rosa: portraitRosa, mateo: portraitMateo };
 
 /** The small credit line under each photo (Wikimedia Commons; licences checked in the visit's PHOTOS.html). */
 export const QUEST_PHOTO_CREDITS: Record<string, string> = {

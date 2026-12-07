@@ -46,7 +46,7 @@ import { HandsKeyboard } from "./hands-keyboard";
 import { MissionWorldChanges } from "./mission-world-changes";
 import type { WorldMarker } from "./expedition-world";
 import { useStorySpeech } from "./narration";
-import { QuestPicture } from "./quest-pictures";
+import { COMIC_PORTRAITS, QuestPicture } from "./quest-pictures";
 import { ComicPanel, LineStack, StepPictures, useLineSequence, WhatMeans } from "./comic-frame";
 import { questTaskPanel } from "@/lib/family-learning-quest";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
@@ -722,6 +722,7 @@ const CHARACTER_PORTRAIT: Record<string, string> = { supplier: cozyRosa.src, pla
 /** Quest frame (Dec 3): a character's face for the conversation panel (its painted portrait, else its island plate's face). */
 export function characterPortrait(c: { plate?: string; portrait?: string } | null | undefined): string | null {
   if (!c) return null;
+  if (c.portrait?.startsWith("comic:")) return COMIC_PORTRAITS[c.portrait.slice(6)]?.src ?? CHARACTER_PORTRAIT[c.plate ?? ""] ?? null;
   return c.portrait ?? CHARACTER_PORTRAIT[c.plate ?? ""] ?? null;
 }
 const PLACE_PLATE: Record<string, PlateId> = { workshop: "workshop", office: "office", shop: "shop", harbormaster: "harbormaster" };
@@ -795,7 +796,7 @@ export function SceneCompanion({ companion }: { companion: { name: string; src: 
 function SceneBanner({ mission, active, line, saying, onReplay, onBack }: { mission: MissionView; active: MissionActiveView; line: MissionActiveView["intro"][number] | null; saying: boolean; onReplay: (() => void) | null; onBack: (() => void) | null }) {
   const who = (line?.speaker ? mission.characters.find((c) => c.id === line.speaker) : null) ?? (active.character ? mission.characters.find((c) => c.id === active.character) : null) ?? mission.characters.find((c) => c.plate === "planner") ?? mission.characters[0] ?? null;
   const plate = who && CHARACTER_PLATE[who.plate ?? ""] ? plateFor(CHARACTER_PLATE[who.plate ?? ""]) : null;
-  const painted = who?.portrait ?? CHARACTER_PORTRAIT[who?.plate ?? ""] ?? null;
+  const painted = characterPortrait(who);
   const portrait = painted ?? plate?.href ?? null;
   const speaker = line?.speaker ? mission.characters.find((c) => c.id === line.speaker)?.name ?? null : null;
   const { required, resolved } = mission.progress;
@@ -923,7 +924,7 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
         <div className="grid gap-3" data-testid="scene-frame2">
           {active.comic ? (
             <>
-              <ComicPanel comic={active.comic} lines={active.intro} characters={mission.characters} shown={finished ? active.intro.length : seq.shown} speaking={!finished && seq.speaking} />
+              <ComicPanel comic={active.comic} lines={active.intro} characters={mission.characters} shown={finished ? active.intro.length : seq.shown} speaking={!finished && seq.speaking} maxH={storyLike ? "58vh" : "34vh"} />
               <div className="flex items-center justify-end gap-2">
                 {!finished ? <button type="button" onClick={seq.replay} disabled={seq.speaking} className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-base font-semibold disabled:opacity-50" style={{ background: "#e7efd9" }} data-testid="scene-line-replay">🔊 Nochmal</button> : null}
                 {finished || locked ? null : <button type="button" onClick={() => void act({ a: "leave" })} className="inline-flex h-11 w-11 items-center justify-center rounded-full border-2 bg-white text-xl font-bold" aria-label="Zurück zur Insel" data-testid="scene-back">←</button>}

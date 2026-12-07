@@ -99,12 +99,12 @@ export function useLineSequence(lines: readonly Line[], key: string, characters:
 // Comic panel with app-drawn bubbles
 // ---------------------------------------------------------------------------
 
-function Tail({ dir }: { dir: "left" | "right" | "down" | "up" | "radio" }) {
+function Tail({ dir, tx }: { dir: "left" | "right" | "down" | "up" | "radio"; tx?: number }) {
   const common = "pointer-events-none absolute h-7 w-9";
   if (dir === "radio") return null;
   const path = <path d="M2 2 L34 2 L10 26 Z" fill="white" stroke="#1d1d1d" strokeWidth={3} strokeLinejoin="round" />;
   const cover = <path d="M4 1 L32 1" stroke="white" strokeWidth={5} />;
-  const style = dir === "down" ? { bottom: -24, left: 26 } : dir === "up" ? { top: -24, left: 26, transform: "scaleY(-1)" } : dir === "left" ? { left: -28, bottom: 14, transform: "rotate(90deg)" } : { right: -28, bottom: 14, transform: "rotate(-90deg) scaleX(-1)" };
+  const style = dir === "down" ? { bottom: -24, left: tx !== undefined ? `${tx}%` : 26 } : dir === "up" ? { top: -24, left: tx !== undefined ? `${tx}%` : 26, transform: "scaleY(-1)" } : dir === "left" ? { left: -28, bottom: 14, transform: "rotate(90deg)" } : { right: -28, bottom: 14, transform: "rotate(-90deg) scaleX(-1)" };
   return (
     <svg viewBox="0 0 36 28" className={common} style={style} aria-hidden>
       {path}
@@ -113,7 +113,7 @@ function Tail({ dir }: { dir: "left" | "right" | "down" | "up" | "radio" }) {
   );
 }
 
-function Bubble({ line, characters, x, y, w, tail, current, big }: { line: Line; characters: readonly Character[]; x: number; y: number; w: number; tail: "left" | "right" | "down" | "up" | "radio"; current: boolean; big: boolean }) {
+function Bubble({ line, characters, x, y, w, tail, tx, current, big }: { line: Line; characters: readonly Character[]; x: number; y: number; w: number; tail: "left" | "right" | "down" | "up" | "radio"; tx?: number; current: boolean; big: boolean }) {
   const who = characters.find((c) => c.id === line.speaker) ?? null;
   const radio = tail === "radio";
   return (
@@ -133,7 +133,7 @@ function Bubble({ line, characters, x, y, w, tail, current, big }: { line: Line;
       <p className={big ? "text-[30px] leading-tight" : "text-[clamp(18px,1.55vw,25px)] leading-tight"} style={{ color: "#141414" }}>
         {line.text}
       </p>
-      <Tail dir={tail} />
+      <Tail dir={tail} tx={tx} />
     </div>
   );
 }
@@ -164,7 +164,7 @@ export function ComicPanel({ comic, lines, characters, shown, speaking, maxH = "
       <button type="button" className="block w-full cursor-zoom-in" onClick={() => setBig(true)} aria-label="Bild gross ansehen" data-testid={testId} data-panel={comic.panel} data-bubbles={bubbles.length}>
         <PanelPicture panel={comic.panel} crop={comic.crop} maxH={maxH}>
           {bubbles.map((b) => (
-            <Bubble key={b.line} line={lines[b.line]} characters={characters} x={b.x} y={b.y} w={b.w ?? 34} tail={b.tail} current={b.line === current} big={false} />
+            <Bubble key={b.line} line={lines[b.line]} characters={characters} x={b.x} y={b.y} w={b.w ?? 34} tail={b.tail} tx={b.tx} current={b.line === current} big={false} />
           ))}
         </PanelPicture>
       </button>
@@ -172,7 +172,7 @@ export function ComicPanel({ comic, lines, characters, shown, speaking, maxH = "
         <Lightbox onClose={() => setBig(false)}>
           <PanelPicture panel={comic.panel} crop={comic.crop} maxH="86vh">
             {bubbles.map((b) => (
-              <Bubble key={b.line} line={lines[b.line]} characters={characters} x={b.x} y={b.y} w={b.w ?? 34} tail={b.tail} current={false} big />
+              <Bubble key={b.line} line={lines[b.line]} characters={characters} x={b.x} y={b.y} w={b.w ?? 34} tail={b.tail} tx={b.tx} current={false} big />
             ))}
           </PanelPicture>
         </Lightbox>
@@ -182,10 +182,10 @@ export function ComicPanel({ comic, lines, characters, shown, speaking, maxH = "
 }
 
 /** A panel with ONE radio bubble for the quest giver (an objective's closing panel on the toast). */
-export function PanelWithLine({ panel, crop, line, characters, maxH = "40vh" }: { panel: string; crop?: ComicSpec["crop"]; line: Line; characters: readonly Character[]; maxH?: string }) {
+export function PanelWithLine({ panel, crop, line, characters, maxH = "40vh", at }: { panel: string; crop?: ComicSpec["crop"]; line: Line; characters: readonly Character[]; maxH?: string; at?: { x: number; y: number; w: number } }) {
   return (
     <PanelPicture panel={panel} crop={crop} maxH={maxH}>
-      <Bubble line={line} characters={characters} x={4} y={4} w={60} tail="radio" current={false} big={false} />
+      <Bubble line={line} characters={characters} x={at?.x ?? 4} y={at?.y ?? 4} w={at?.w ?? 60} tail="radio" current={false} big={false} />
     </PanelPicture>
   );
 }
@@ -211,14 +211,26 @@ export function Lightbox({ onClose, children }: { onClose: () => void; children:
 // ---------------------------------------------------------------------------
 
 export function LineStack({ lines, characters, shown, speaking, onReplay, onBack }: { lines: readonly Line[]; characters: readonly Character[]; shown: number; speaking: boolean; onReplay: (() => void) | null; onBack: (() => void) | null }) {
-  const visible = lines.slice(0, Math.max(shown, 0));
+  const all = lines.slice(0, Math.max(shown, 0));
+  // Only the newest two lines stay big on screen (the task stays above the fold); earlier ones fold away, one tap opens them.
+  const [openAll, setOpenAll] = useState(false);
+  const hidden = openAll ? 0 : Math.max(0, all.length - 2);
+  const visible = all.slice(hidden);
   return (
     <div className="grid gap-2 rounded-3xl p-4" style={{ background: "#eef5e4" }} data-testid="line-stack" data-shown={visible.length} data-total={lines.length}>
       <div className="flex items-start gap-2">
         <ol className="grid min-w-0 flex-1 gap-2">
+          {hidden ? (
+            <li>
+              <button type="button" className="text-base underline" style={{ color: "#3d5a2a" }} onClick={() => setOpenAll(true)} data-testid="line-stack-more">
+                {hidden === 1 ? "1 Satz vorher" : `${hidden} Sätze vorher`} anzeigen
+              </button>
+            </li>
+          ) : null}
           {visible.map((l, i) => {
             const who = characters.find((c) => c.id === l.speaker) ?? null;
             const now = speaking && i === visible.length - 1;
+            void i;
             const portrait = characterPortrait(who);
             return (
               <li key={i} className="flex items-start gap-3" data-testid="scene-line" data-language={l.language} data-current={now ? "true" : "false"}>
@@ -298,7 +310,7 @@ export function PictureCard({ id, label, children, height = "h-60" }: { id: stri
       <button type="button" className="block cursor-zoom-in overflow-hidden rounded-2xl border-2 bg-white" style={{ borderColor: "#d9c6aa" }} onClick={() => setBig(true)} aria-label={`${label}: gross ansehen`}>
         {photo || art ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={(photo ?? art)!.src} alt={label} className={`${height} w-full object-cover`} />
+          <img src={(photo ?? art)!.src} alt={label} className={`${height} w-full ${photo ? "object-cover" : "object-contain bg-white"}`} />
         ) : (
           <QuestPicture id={id} className={`${height} w-full`} label={label} />
         )}
@@ -323,9 +335,9 @@ export function PictureCard({ id, label, children, height = "h-60" }: { id: stri
 /** Pick options as big pictures: two per row, each at least half the scene's width; the label button picks. */
 export function PicturePicks({ options, pictures, disabled, onPick, lang, testPrefix }: { options: string[]; pictures: Record<string, string>; disabled: boolean; onPick: (o: string) => void; lang: SceneLang; testPrefix: string }) {
   return (
-    <div className="grid grid-cols-2 gap-4" data-testid="picture-picks" data-fold="input">
+    <div className={options.length === 3 ? "grid grid-cols-3 gap-4" : "grid grid-cols-2 gap-4"} data-testid="picture-picks" data-fold="input">
       {options.map((o) => (
-        <PictureCard key={o} id={pictures[o]} label={o} height="h-56">
+        <PictureCard key={o} id={pictures[o]} label={o} height={options.length === 3 ? "h-52" : "h-56"}>
           <button type="button" className={btn} style={{ ...secondary, border: "2px solid #8ba8a4" }} disabled={disabled} onClick={() => onPick(o)} data-testid={`${testPrefix}-${o}`} lang={lang}>
             {o}
           </button>
@@ -481,7 +493,7 @@ function DivePond({ dives, min, playing, t, results }: { dives: readonly { label
   const angle = !dive ? 0 : t < 0.22 ? 35 : t < 0.78 ? 0 : -35;
   const over = clock >= min;
   return (
-    <svg viewBox="0 0 900 380" className="h-auto w-full rounded-2xl" style={{ border: "4px solid #1d1d1d" }} role="img" aria-label="Der Teich im Schnitt: Flip taucht" data-testid="dive-pond" data-playing={playing ?? ""} data-clock={Math.round(clock)}>
+    <svg viewBox="0 0 900 380" className="mx-auto block h-auto rounded-2xl" style={{ border: "4px solid #1d1d1d", width: "min(100%, calc(40vh * 2.37))" }} role="img" aria-label="Der Teich im Schnitt: Flip taucht" data-testid="dive-pond" data-playing={playing ?? ""} data-clock={Math.round(clock)}>
       <defs>
         <linearGradient id="dv-water" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#5fb6d6" />
@@ -734,11 +746,11 @@ export function KasseCount({ coins, ms = 5200 }: { coins: number; ms?: number })
 export function StepPictures({ active }: { active: MissionActiveView }) {
   const pics = [active.questPicture, active.questPhoto].filter((x): x is string => !!x);
   const ids = useMemo(() => pics, [pics.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!ids.length || active.spot || active.dives || active.questPicture === "kasse-17") return null;
+  if (!ids.length || active.spot || active.dives || active.bundles || active.questPicture === "kasse-17") return null;
   return (
     <div className={ids.length > 1 ? "grid grid-cols-2 gap-4" : "mx-auto w-full max-w-[640px]"} data-testid="quest-scene-picture">
       {ids.map((id) => (
-        <PictureCard key={id} id={id} label="" height={ids.length > 1 ? "h-[34vh]" : "h-[30vh]"} />
+        <PictureCard key={id} id={id} label="" height={ids.length > 1 ? "h-[34vh]" : "h-[24vh]"} />
       ))}
     </div>
   );

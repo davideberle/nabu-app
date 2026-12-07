@@ -59,7 +59,7 @@ const steps = [
     de(P, "Was ist das? Eine Schnur?"),
     es(V, "¡Si no puede bucear, no puede volver al mar!", "Wenn er nicht tauchen kann, kann er nicht ins Meer zurück!"),
   ], [de(P, "Hier ist unser Auftrag. Fangen wir bei der Flosse an.")], {
-    comic: { panel: "p01-briefing", bubbles: [{ line: 0, x: 14, y: 4, w: 19, tail: "down" }, { line: 1, x: 37, y: 5, w: 18, tail: "down" }, { line: 2, x: 67.5, y: 70, w: 18, tail: "up" }] },
+    comic: { panel: "p01-briefing", bubbles: [{ line: 0, x: 14, y: 4, w: 19, tail: "down" }, { line: 1, x: 37, y: 5, w: 18, tail: "down" }, { line: 2, x: 67.6, y: 2, w: 31, tail: "down", tx: 46 }] },
   }),
 
   // ---------------------------------------------------------------- Objective 1 · Was ist in der Flosse? (pond)
@@ -234,7 +234,7 @@ const steps = [
       es(R, "Mira: estos son guantes. Son para las manos.", "Schau: Das sind Handschuhe. Sie sind für die Hände."),
     ],
     done: [es(R, "¡Aquí tienen: guantes y bolsas para la playa!", "Hier, bitte: Handschuhe und Säcke für den Strand!")],
-    comic: { panel: "p04-rosa-shop", bubbles: [{ line: 0, x: 60, y: 4, w: 30, tail: "left" }, { line: 1, x: 4, y: 4, w: 30, tail: "down" }] },
+    comic: { panel: "p04-rosa-shop", bubbles: [{ line: 0, x: 4, y: 4, w: 30, tail: "right" }, { line: 1, x: 60, y: 4, w: 32, tail: "left" }] },
     shelf: { guantes: { shown: 20, needed: 2 }, bolsas: { shown: 24, needed: 3 } },
     doneBy: {
       supported: [es(R, "¡Aquí tienen: guantes y bolsas para la playa!", "Hier, bitte: Handschuhe und Säcke für den Strand!")],
@@ -407,9 +407,9 @@ const mission = {
     paths: [["beach", "pond"], ["pond", "shop"], ["shop", "beach"], ["shop", "workshop"]],
   },
   characters: [
-    { id: P, name: "Herr Baumann", role: "Planer, wohnt am Teich und hat dort seine Werkbank", language: "de", plate: "planner", portrait: "/family/learning/comic/portrait-baumann.webp", voice: "de-male", home: "pond" },
-    { id: V, name: "Dr. Mateo", role: "Tierarzt in Spanien, Rosas Cousin (am Funk in der Strandhütte, spricht Spanisch)", language: "es", plate: "vet", portrait: "/family/learning/comic/portrait-mateo.webp", voice: "es-male", home: "beach" },
-    { id: R, name: "Rosa", role: "Verkäuferin im Hafenladen (spricht Spanisch)", language: "es", plate: "supplier", portrait: "/family/learning/comic/portrait-rosa.webp", voice: "es-female", home: "shop" },
+    { id: P, name: "Herr Baumann", role: "Planer, wohnt am Teich und hat dort seine Werkbank", language: "de", plate: "planner", portrait: "comic:baumann", voice: "de-male", home: "pond" },
+    { id: V, name: "Dr. Mateo", role: "Tierarzt in Spanien, Rosas Cousin (am Funk in der Strandhütte, spricht Spanisch)", language: "es", plate: "vet", portrait: "comic:mateo", voice: "es-male", home: "beach" },
+    { id: R, name: "Rosa", role: "Verkäuferin im Hafenladen (spricht Spanisch)", language: "es", plate: "supplier", portrait: "comic:rosa", voice: "es-female", home: "shop" },
   ],
   steps,
   world: [
@@ -441,11 +441,11 @@ const mission = {
     complete: "D15-DONE",
     completePanel: "p07-quest-complete",
     objectives: [
-      { id: "O1-FLOSSE", label: "Was ist in der Flosse?", steps: ["D2-HAND", "D2-FINGERS", "D2E-COUNT", "D2H-LONGEST", "D3-PADDLE"], line: es(V, "¡Una aleta es una mano con dedos muy largos! Qué interesante.", "Eine Flosse ist eine Hand mit sehr langen Fingern! Wie spannend."), panel: { panel: "p02-hand-and-flipper" } },
-      { id: "O2-WHAT", label: "Was ist passiert?", steps: ["D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW"], line: es(V, "Ahora sabemos qué pasó: el hilo de pescar. ¡Fuera el hilo!", "Jetzt wissen wir, was passiert ist: die Angelschnur. Weg mit der Schnur!"), panel: { panel: "p01-briefing", crop: THIRD(1) } },
-      { id: "O3-TRAIN", label: "Der Trainingsplan", steps: ["D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN"], line: es(V, "¡Flip nada mucho mejor! Ahora limpien la playa, así ninguna tortuga se enreda.", "Flip schwimmt viel besser! Jetzt putzt den Strand, damit sich keine Schildkröte mehr verfängt."), panel: { panel: "p03-training", crop: HALF(1) } },
-      { id: "O4-BEACH", label: "Strand-Patrouille", steps: ["D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH"], line: es(V, "¡La playa está limpia! Gracias.", "Der Strand ist sauber! Danke."), world: "W-GLOVES", panel: { panel: "p05-beach-patrol", crop: HALF(1) } },
-      { id: "O5-DIVE", label: "Der Tauchtest", steps: ["D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST"], line: es(V, "¡Tres veces seguidas! Flip puede bucear otra vez.", "Dreimal hintereinander! Flip kann wieder tauchen."), panel: { panel: "p06-dive-test", crop: HALF(1) } },
+      { id: "O1-FLOSSE", label: "Was ist in der Flosse?", steps: ["D2-HAND", "D2-FINGERS", "D2E-COUNT", "D2H-LONGEST", "D3-PADDLE"], line: es(V, "¡Una aleta es una mano con dedos muy largos! Qué interesante.", "Eine Flosse ist eine Hand mit sehr langen Fingern! Wie spannend."), panel: { panel: "p02-hand-and-flipper", bubble: { x: 42, y: 3, w: 54 } } },
+      { id: "O2-WHAT", label: "Was ist passiert?", steps: ["D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW"], line: es(V, "Ahora sabemos qué pasó: el hilo de pescar. ¡Fuera el hilo!", "Jetzt wissen wir, was passiert ist: die Angelschnur. Weg mit der Schnur!"), panel: { panel: "p01-briefing", crop: THIRD(1), bubble: { x: 4, y: 3, w: 80 } } },
+      { id: "O3-TRAIN", label: "Der Trainingsplan", steps: ["D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN"], line: es(V, "¡Flip nada mucho mejor! Ahora limpien la playa, así ninguna tortuga se enreda.", "Flip schwimmt viel besser! Jetzt putzt den Strand, damit sich keine Schildkröte mehr verfängt."), panel: { panel: "p03-training", crop: HALF(1), bubble: { x: 48, y: 3, w: 50 } } },
+      { id: "O4-BEACH", label: "Strand-Patrouille", steps: ["D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH"], line: es(V, "¡La playa está limpia! Gracias.", "Der Strand ist sauber! Danke."), world: "W-GLOVES", panel: { panel: "p05-beach-patrol", crop: HALF(1), bubble: { x: 4, y: 3, w: 64 } } },
+      { id: "O5-DIVE", label: "Der Tauchtest", steps: ["D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST"], line: es(V, "¡Tres veces seguidas! Flip puede bucear otra vez.", "Dreimal hintereinander! Flip kann wieder tauchen."), panel: { panel: "p06-dive-test", crop: HALF(0), bubble: { x: 44, y: 3, w: 54 } } },
     ],
     reward: { taler: 10, items: ["Tiefes Trainingsbecken"], journal: "Seite 4 in Flips Krankenakte", world: "W-BASIN" },
     chapter: {

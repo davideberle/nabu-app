@@ -16987,7 +16987,7 @@
           "role": "Planer, wohnt am Teich und hat dort seine Werkbank",
           "language": "de",
           "plate": "planner",
-          "portrait": "/family/learning/comic/portrait-baumann.webp",
+          "portrait": "comic:baumann",
           "voice": "de-male",
           "home": "pond"
         },
@@ -16997,7 +16997,7 @@
           "role": "Tierarzt in Spanien, Rosas Cousin (am Funk in der Strandhütte, spricht Spanisch)",
           "language": "es",
           "plate": "vet",
-          "portrait": "/family/learning/comic/portrait-mateo.webp",
+          "portrait": "comic:mateo",
           "voice": "es-male",
           "home": "beach"
         },
@@ -17007,7 +17007,7 @@
           "role": "Verkäuferin im Hafenladen (spricht Spanisch)",
           "language": "es",
           "plate": "supplier",
-          "portrait": "/family/learning/comic/portrait-rosa.webp",
+          "portrait": "comic:rosa",
           "voice": "es-female",
           "home": "shop"
         }
@@ -17094,10 +17094,11 @@
               },
               {
                 "line": 2,
-                "x": 67.5,
-                "y": 70,
-                "w": 18,
-                "tail": "up"
+                "x": 67.6,
+                "y": 2,
+                "w": 31,
+                "tail": "down",
+                "tx": 46
               }
             ]
           }
@@ -18660,17 +18661,17 @@
             "bubbles": [
               {
                 "line": 0,
-                "x": 60,
-                "y": 4,
-                "w": 30,
-                "tail": "left"
-              },
-              {
-                "line": 1,
                 "x": 4,
                 "y": 4,
                 "w": 30,
-                "tail": "down"
+                "tail": "right"
+              },
+              {
+                "line": 1,
+                "x": 60,
+                "y": 4,
+                "w": 32,
+                "tail": "left"
               }
             ]
           },
@@ -20042,7 +20043,12 @@
               "de": "Eine Flosse ist eine Hand mit sehr langen Fingern! Wie spannend."
             },
             "panel": {
-              "panel": "p02-hand-and-flipper"
+              "panel": "p02-hand-and-flipper",
+              "bubble": {
+                "x": 42,
+                "y": 3,
+                "w": 54
+              }
             }
           },
           {
@@ -20068,6 +20074,11 @@
                 "y": 0,
                 "w": 33.32,
                 "h": 100
+              },
+              "bubble": {
+                "x": 4,
+                "y": 3,
+                "w": 80
               }
             }
           },
@@ -20097,6 +20108,11 @@
                 "y": 0,
                 "w": 50,
                 "h": 100
+              },
+              "bubble": {
+                "x": 48,
+                "y": 3,
+                "w": 50
               }
             }
           },
@@ -20123,6 +20139,11 @@
                 "y": 0,
                 "w": 50,
                 "h": 100
+              },
+              "bubble": {
+                "x": 4,
+                "y": 3,
+                "w": 64
               }
             }
           },
@@ -20147,10 +20168,15 @@
             "panel": {
               "panel": "p06-dive-test",
               "crop": {
-                "x": 50,
+                "x": 0,
                 "y": 0,
                 "w": 50,
                 "h": 100
+              },
+              "bubble": {
+                "x": 44,
+                "y": 3,
+                "w": 54
               }
             }
           }

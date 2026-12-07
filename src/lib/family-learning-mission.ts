@@ -2712,7 +2712,32 @@ function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: Mis
     out.away = step.away ?? null;
     if (lang !== "de" && r.support.some((x) => x.kind === "translation")) {
       // The listening text's German only once he has listened (the message is the task, not the translation).
-      out.translations = stepTextPairs(step as unknown as Record<string, unknown>).filter((p) => p.de && (p.where !== "listening text" || r.plays > 0)).map((p) => ({ text: p.text, de: p.de! }));
+      // Only what is on screen now: the beat's lines, the open question (its hint after a try), the current part and the hints
+      // he opened; the closing lines only once the step is over (they would give an answer away).
+      const openQ = (step.questions ?? []).find((q) => (r.questions[q.id]?.status ?? "open") === "open");
+      const openQTries = openQ ? r.attempts.filter((x) => x.questionId === openQ.id).length : 0;
+      const openPart = step.solve?.parts.find((x) => (r.parts?.[x.id]?.status ?? "open") === "open" && r.parts?.[x.id]);
+      const pr = openPart ? r.parts![openPart.id] : null;
+      const shownHints = new Set((pr?.hints ?? []).map((h) => h.id));
+      const tried = r.attempts.length > 0;
+      const visible = (w: string) => {
+        if (w.startsWith("done")) return r.status !== "active";
+        if (w === "listening text") return r.plays > 0;
+        if (w.startsWith("question ")) {
+          if (!openQ || !w.startsWith(`question ${openQ.id}`)) return false;
+          return w.endsWith(" hint") ? openQTries > 0 : true;
+        }
+        if (w.startsWith("part ")) {
+          if (!openPart || !w.startsWith(`part ${openPart.id}`)) return false;
+          if (w.endsWith(" teach")) return pr?.phase === "taught";
+          if (w.endsWith(" recheck") || w.endsWith(" stuck")) return r.attempts.some((x) => x.questionId === openPart.id);
+          return true;
+        }
+        if (w.startsWith("hint ")) return shownHints.has(w.split(" ")[1]);
+        if (w.startsWith("feedback") || w === "near miss" || w.startsWith("spelling")) return tried;
+        return true;
+      };
+      out.translations = stepTextPairs(step as unknown as Record<string, unknown>).filter((p) => p.de && visible(p.where)).map((p) => ({ text: p.text, de: p.de! }));
     } else out.translations = null;
     if (step.spot) {
       const sp = r.spot;

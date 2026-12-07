@@ -20,7 +20,7 @@
 import type { MissionLine } from "./family-learning-mission-spec.ts";
 import { briefingRequiresOk, checkComic, checkOneLanguage, type ComicCrop } from "./family-learning-comic.ts";
 
-export type QuestObjective = { id: string; label: string; steps: string[]; line: MissionLine; world?: string; /** Dec 7 (frame 2): the panel that closes the objective (the giver's line is its bubble). */ panel?: { panel: string; crop?: ComicCrop | null } };
+export type QuestObjective = { id: string; label: string; steps: string[]; line: MissionLine; world?: string; /** Dec 7 (frame 2): the panel that closes the objective (the giver's line is its bubble, placed clear of faces). */ panel?: { panel: string; crop?: ComicCrop | null; bubble?: { x: number; y: number; w: number } } };
 export type QuestRoadmapItem = { id: string; title: string; words: string[]; chapter?: number; kind?: "quest" };
 export type QuestDef = {
   /**
@@ -158,7 +158,7 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
 // Derived quest state
 // ---------------------------------------------------------------------------
 
-export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null; /** Its step ids (the map's task panel groups by them). */ steps: string[]; /** Dec 7 (frame 2): its closing panel. */ panel?: { panel: string; crop?: ComicCrop | null } | null };
+export type QuestObjectiveView = { id: string; label: string; done: boolean; line: MissionLine; world: string | null; /** Its step ids (the map's task panel groups by them). */ steps: string[]; /** Dec 7 (frame 2): its closing panel. */ panel?: { panel: string; crop?: ComicCrop | null; bubble?: { x: number; y: number; w: number } } | null };
 export type QuestWaiting = { character: string; name: string; place: string; placeLabel: string; task: string };
 export type QuestView = {
   /** Dec 7: the frame round (2 = comic panels, numbered path, «Quest abgeschlossen!» panel). */
