@@ -3,7 +3,7 @@ import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUDITION_ID, AUDITION_SET_IDS, auditionPlan, auditionSetCharacters, ensureLibraryVoice, parseNarrationPost, RECORD_SET_CONFIRMS, recordAudition, STT_CLIP_LINES, STT_CLIP_VOICES, STT_CLIPS_ID } from "./family-narration-audition.ts";
+import { AUDITION_ID, AUDITION_SET_IDS, BAUMANN_AUDITION_ID, BAUMANN_LINES, BAUMANN_VOICES, auditionPlan, auditionSetCharacters, ensureLibraryVoice, parseNarrationPost, RECORD_SET_CONFIRMS, recordAudition, STT_CLIP_LINES, STT_CLIP_VOICES, STT_CLIPS_ID } from "./family-narration-audition.ts";
 import { isPublicSafeScript, NARRATION_USD_PER_1000_CHARACTERS } from "./family-narration-store.ts";
 import { buildSceneLanguageForm, compareStt, isSceneLanguage } from "./family-stt-compare.ts";
 import { listLibraryVoices, toLibraryVoice } from "./family-voice-library.ts";
@@ -34,10 +34,55 @@ describe("Dec 7 fixed sets", () => {
     for (const s of ["Die Krebse sind rot und klein.", "Weil er starke Kiefer hat.", "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", "Necesitamos seis bolsas de cangrejo."]) ok(STT_CLIP_LINES.some((l) => l.text === s), s);
     deepStrictEqual([...new Set(STT_CLIP_LINES.map((l) => l.lang))].sort(), ["de", "en", "es"]);
     equal(new Set(STT_CLIP_LINES.filter((l) => l.text === "Die Krebse sind rot und klein.").map((l) => l.voice)).size, 2);
-    const baumann = 4 * (111 + 112);
+    const baumann = auditionSetCharacters(BAUMANN_AUDITION_ID);
+    equal(baumann, 4 * (111 + 112));
     const clips = auditionSetCharacters(STT_CLIPS_ID);
     ok(clips + baumann + 112 <= APPROVED, `${clips} + ${baumann}`);
     ok(((clips + baumann) * NARRATION_USD_PER_1000_CHARACTERS) / 1000 < 0.15);
+  });
+  it("Herr Baumann's audition: four library voices × the two exact lines; not the current voice, not a slot voice, clips under their own prefix", async () => {
+    deepStrictEqual(BAUMANN_LINES.map((l) => l.text), ["Flip schwimmt, aber seit gestern frisst er nichts. Ich habe ihm Salat hingelegt. Er schaut ihn nicht einmal an.", "Schau dir diesen Kopf an! Mit solchen Kiefern knackt man Krebse wie Nüsse. Was meinst du: Wozu braucht Flip die?"]);
+    equal(BAUMANN_VOICES.length, 4);
+    equal(new Set(BAUMANN_VOICES.map((v) => v.voiceId)).size, 4);
+    ok(BAUMANN_VOICES.every((v) => v.ownerId && v.voiceId !== "FLS69P9dGulv5mPvrR3L" && !STT_CLIP_VOICES.some((s) => s.voiceId === v.voiceId)));
+    for (const slot of VOICE_SLOTS) ok(!BAUMANN_VOICES.some((v) => v.voiceId === resolveSlotVoiceId(slot, {})), slot);
+    const plan = auditionPlan(BAUMANN_AUDITION_ID);
+    deepStrictEqual(plan.map((p) => p.path), BAUMANN_VOICES.flatMap((v) => [1, 2].map((n) => `family-narration/audition-20261207-baumann/${v.key}/line${n}.mp3`)));
+    equal(RECORD_SET_CONFIRMS["record-audition-baumann"], BAUMANN_AUDITION_ID);
+    // The paid run (mocked): each voice is checked once and added if the account lacks it, then 8 requests with the catalogue's model, format and no voice settings.
+    const stored = new Map<string, Uint8Array>();
+    const calls: string[] = [];
+    const bodies: Record<string, unknown>[] = [];
+    const deps = {
+      env: { ELEVENLABS_NARRATION_API_KEY: "rec", BLOB_READ_WRITE_TOKEN: "t", FAMILY_NARRATION_BUDGET: "owner-test:1500" },
+      headImpl: (async (p: string) => { if (!stored.has(p)) throw new Error("nf"); return { uploadedAt: new Date() }; }) as never,
+      getImpl: (async (p: string) => (stored.has(p) ? { stream: new Response(new Blob([stored.get(p)! as BlobPart])).body } : null)) as never,
+      putImpl: (async (p: string, b: unknown, o: { allowOverwrite?: boolean }) => { if (o.allowOverwrite === false && stored.has(p)) throw new Error("exists"); stored.set(p, typeof b === "string" ? new TextEncoder().encode(b) : new Uint8Array(b as Buffer)); return {}; }) as never,
+      delImpl: (async (p: string) => { stored.delete(p); }) as never,
+      listImpl: (async ({ prefix }: { prefix: string }) => ({ blobs: [...stored.keys()].filter((k) => k.startsWith(prefix)).map((pathname) => ({ pathname })), hasMore: false })) as never,
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        const path = url.split("/v1/")[1];
+        calls.push(`${init.method ?? "GET"} ${path.split("?")[0]}`);
+        if (path.startsWith("voices/add/")) return Response.json({ voice_id: "x" });
+        if (path.startsWith("voices/")) return new Response("{}", { status: path.includes(BAUMANN_VOICES[0].voiceId) ? 200 : 400 });
+        bodies.push(JSON.parse(String(init.body)));
+        ok(url.endsWith("?output_format=mp3_44100_128"));
+        return new Response(new Uint8Array([0xff, 0xfb, 1]));
+      }) as unknown as typeof fetch,
+    };
+    const r = await recordAudition(1500, deps, BAUMANN_AUDITION_ID);
+    equal(r.status, "recorded");
+    equal(r.recorded, 8);
+    equal(r.charactersSent, 892);
+    deepStrictEqual(r.added, BAUMANN_VOICES.slice(1).map((v) => v.label));
+    equal(calls.filter((c) => c.startsWith("POST voices/add/")).length, 3);
+    equal(calls.filter((c) => c.startsWith("GET voices/")).length, 4);
+    ok(bodies.length === 8 && bodies.every((b) => b.model_id === "eleven_multilingual_v2" && b.voice_settings === undefined));
+    deepStrictEqual(r.budget, { approval: "owner-test", limit: 1500, spent: 892, requests: 8 });
+    const again = await recordAudition(1500, deps, BAUMANN_AUDITION_ID);
+    equal(again.recorded, 0);
+    equal(again.existing, 8);
+    equal(again.charactersSent, 0);
   });
   it("each new set is reached only by its own confirm word; the body stays strict", () => {
     deepStrictEqual(parseNarrationPost({ confirm: "record-stt-clips", maxCharacters: 500 }), { ok: true, value: { mode: "record-stt-clips", maxCharacters: 500 } });

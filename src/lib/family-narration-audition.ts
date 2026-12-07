@@ -88,7 +88,25 @@ export const STT_CLIP_LINES: readonly { readonly line: number; readonly voice: s
   { line: 16, voice: "houssin", lang: "de", text: "Die Krebse sind rot und klein.", ref: "Die Krebse sind rot und klein.", critical: ["Krebse", "rot", "klein"] },
 ] as const).map((l) => Object.freeze({ ...l, critical: Object.freeze([...l.critical]) })));
 
-export const AUDITION_SET_IDS = [AUDITION_ID, STT_CLIPS_ID] as const;
+// - `audition-20261207-baumann`: four candidates for Herr Baumann (`de-male`; the current voice was chosen from a catalogue text and
+//   never heard by a person). Native German, standard accent, male, middle-aged, verified by the provider for German on
+//   eleven_multilingual_v2, normal rate, 730 days notice; picked from the library listing of Dec 7 for warmth and liveliness.
+//   Shared library voices: each is added to the account on first use (`ownerId` is the public library owner, not a secret).
+//   Nothing sets a slot to any of them; the `de-male` slot and every catalogue line stay as they are until the owner picks by ear.
+export const BAUMANN_AUDITION_ID = "audition-20261207-baumann";
+export const BAUMANN_VOICES: readonly AuditionVoice[] = Object.freeze([
+  Object.freeze({ key: "friedrich", label: "Friedrich", voiceId: "bAAz5y4ZSKSCyHabW1uF", ownerId: "84170eba2e50e0df575fca41c02e69d51200016cc292e0f433bb2b37cea28126" }),
+  Object.freeze({ key: "mike", label: "Mike", voiceId: "vYorH5iVh5bdZgV1vvMz", ownerId: "a69815e6060f42e38851ae0c85196ac887e7f7b3e68cafa104ce75f921b490ee" }),
+  Object.freeze({ key: "balduin", label: "Balduin", voiceId: "MzaJzH0gLKidleb8yHZ2", ownerId: "84170eba2e50e0df575fca41c02e69d51200016cc292e0f433bb2b37cea28126" }),
+  Object.freeze({ key: "helmut", label: "Helmut", voiceId: "OwYx4Jd2f6DQax9m8SVa", ownerId: "46b55935b024621e2e6a3bb750f25fe73db4e96b222f09b6f0825d3d9109ea82" }),
+]);
+/** Herr Baumann, Santiago's Visit 12 (one narrative line, one question). Swiss spelling, no child names. */
+export const BAUMANN_LINES: readonly { readonly line: 1 | 2; readonly text: string }[] = Object.freeze([
+  Object.freeze({ line: 1 as const, text: "Flip schwimmt, aber seit gestern frisst er nichts. Ich habe ihm Salat hingelegt. Er schaut ihn nicht einmal an." }),
+  Object.freeze({ line: 2 as const, text: "Schau dir diesen Kopf an! Mit solchen Kiefern knackt man Krebse wie Nüsse. Was meinst du: Wozu braucht Flip die?" }),
+]);
+
+export const AUDITION_SET_IDS = [AUDITION_ID, STT_CLIPS_ID, BAUMANN_AUDITION_ID] as const;
 export type AuditionSetId = (typeof AUDITION_SET_IDS)[number];
 export const isAuditionSetId = (v: unknown): v is AuditionSetId => typeof v === "string" && (AUDITION_SET_IDS as readonly string[]).includes(v);
 export const setClipPathname = (setId: AuditionSetId, voiceKey: string, line: number) => `family-narration/${setId}/${voiceKey}/line${line}.mp3`;
@@ -96,6 +114,7 @@ export const setClipPathname = (setId: AuditionSetId, voiceKey: string, line: nu
 /** The fixed plan of a set, in recording order. */
 export function auditionPlan(setId: AuditionSetId): AuditionPlanItem[] {
   if (setId === STT_CLIPS_ID) return STT_CLIP_LINES.map((l) => ({ voice: STT_CLIP_VOICES.find((v) => v.key === l.voice)!, line: l.line, text: l.text, path: setClipPathname(setId, l.voice, l.line) }));
+  if (setId === BAUMANN_AUDITION_ID) return BAUMANN_VOICES.flatMap((v) => BAUMANN_LINES.map((l) => ({ voice: v, line: l.line as number, text: l.text, path: setClipPathname(setId, v.key, l.line) })));
   return [
     ...AUDITION_VOICES.flatMap((v) => AUDITION_LINES.map((l) => ({ voice: v, line: l.line as number, text: l.text, path: auditionClipPathname(v.key, l.line) }))),
     { voice: AUDITION_SLOW, line: AUDITION_SLOW.line, text: AUDITION_LINES[0].text, path: auditionClipPathname(AUDITION_SLOW.key, AUDITION_SLOW.line), speed: AUDITION_SLOW.speed },
@@ -103,7 +122,7 @@ export function auditionPlan(setId: AuditionSetId): AuditionPlanItem[] {
 }
 export const auditionSetCharacters = (setId: AuditionSetId) => auditionPlan(setId).reduce((n, p) => n + p.text.length, 0);
 /** Owner page titles (German) of the sets that can be listened to there. */
-export const AUDITION_SET_TITLES: Record<AuditionSetId, string> = { [AUDITION_ID]: "Ida (18. November)", [STT_CLIPS_ID]: "Testsätze Spracherkennung (künstliche Erwachsenenstimmen)" };
+export const AUDITION_SET_TITLES: Record<AuditionSetId, string> = { [AUDITION_ID]: "Ida (18. November)", [STT_CLIPS_ID]: "Testsätze Spracherkennung (künstliche Erwachsenenstimmen)", [BAUMANN_AUDITION_ID]: "Herr Baumann — vier Stimmen zur Auswahl (7. Dezember)" };
 
 /** One stored clip of a fixed set, for the owner page. Null when the set/voice/line is not in the compiled plan or not recorded. */
 export async function readAuditionClip(setId: AuditionSetId, voiceKey: string, line: number, deps: StoreDeps = {}): Promise<Buffer | null> {
@@ -123,7 +142,7 @@ export async function auditionSetStatus(setId: AuditionSetId, deps: StoreDeps = 
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** `confirm` word → fixed set, for the sets added after Nov 18 (the Nov 18 set keeps its word `record-audition`). */
-export const RECORD_SET_CONFIRMS = { "record-stt-clips": STT_CLIPS_ID } as const satisfies Record<string, AuditionSetId>;
+export const RECORD_SET_CONFIRMS = { "record-stt-clips": STT_CLIPS_ID, "record-audition-baumann": BAUMANN_AUDITION_ID } as const satisfies Record<string, AuditionSetId>;
 export type RecordSetConfirm = keyof typeof RECORD_SET_CONFIRMS;
 const isRecordSetConfirm = (v: unknown): v is RecordSetConfirm => typeof v === "string" && Object.hasOwn(RECORD_SET_CONFIRMS, v);
 export type NarrationPost = { mode: "prepare-narration" | "record-audition" | RecordSetConfirm; maxCharacters: number } | { mode: "plan-narration" } | { mode: "list-library-voices" };
