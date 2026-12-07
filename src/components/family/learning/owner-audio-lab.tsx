@@ -5,7 +5,7 @@
 // this file.
 // - `AuditionSets`: plays the stored clips of the fixed voice audition sets (e.g. the candidates for Herr Baumann). Read-only:
 //   nothing is recorded or paid for here, and none of these voices speaks in a visit until the owner sets a slot to it.
-// - `SttCompare`: an ADULT records one sentence and sees what today's recognizer and Scribe v2 (+ scene words) understood.
+// - `SttCompare`: an ADULT records one sentence and sees what today's recognizer understood with the German hint (as in the visits) and with the scene's language as the hint.
 //   The recording goes to the owner-only comparison route and is not stored. Not for children's voices.
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -74,13 +74,18 @@ export function AuditionSets() {
   );
 }
 
-type SttOutcome = { system: "today" | "scribe" | "scribe-terms"; model: string; ok: boolean; status: number; ms: number; transcript: string };
-const SYSTEM_DE: Record<SttOutcome["system"], string> = { today: "Heute (OpenAI gpt-transcribe)", scribe: "ElevenLabs Scribe v2", "scribe-terms": "Scribe v2 + Wörter der Szene" };
+type SceneLanguage = "de" | "es" | "en";
+type SttOutcome = { system: "today" | "scene-language"; model: string; hint: SceneLanguage; ok: boolean; status: number; ms: number; transcript: string };
+const LANGUAGE_DE: Record<SceneLanguage, string> = { de: "Deutsch (Herr Baumann)", es: "Spanisch (Rosa, Dr. Mateo)", en: "Englisch (June)" };
+const HINT_DE: Record<SceneLanguage, string> = { de: "Deutsch", es: "Spanisch", en: "Englisch" };
+const systemLabel = (r: SttOutcome) => (r.system === "today" ? "Heute: Hinweis Deutsch" : `Sprache der Szene: Hinweis ${HINT_DE[r.hint]}`);
 const MAX_MS = 20_000;
 
 export function SttCompare() {
   const [state, setState] = useState<"idle" | "recording" | "sending" | "trouble">("idle");
   const [rounds, setRounds] = useState<{ at: string; results: SttOutcome[] }[]>([]);
+  const [language, setLanguage] = useState<SceneLanguage>("de");
+  const languageRef = useRef<SceneLanguage>("de");
   const recorder = useRef<MediaRecorder | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const release = () => {
@@ -103,6 +108,7 @@ export function SttCompare() {
         if (!chunks.length) return setState("trouble");
         setState("sending");
         const form = new FormData();
+        form.append("language", languageRef.current);
         form.append("audio", new File(chunks, type.includes("mp4") ? "adult.m4a" : "adult.webm", { type: type.split(";")[0] }));
         try {
           const r = await fetch("/api/family/learning/parent/stt-compare", { method: "POST", body: form });
@@ -128,8 +134,13 @@ export function SttCompare() {
     <section className="rounded-2xl border border-primary bg-primary p-4" data-testid="stt-compare">
       <h3 className="text-base font-semibold text-primary">Spracherkennung testen</h3>
       <p className="mt-2 rounded-xl border-2 border-amber-400 bg-amber-50 p-2 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-100" data-testid="stt-compare-adult-only">Nur für Erwachsene: Bitte nur die eigene Stimme aufnehmen, keine Kinderstimmen.</p>
-      <p className="mt-1 text-sm text-tertiary">Einen Satz sprechen (höchstens 20 Sekunden). Sie sehen nebeneinander, was die heutige Erkennung und ElevenLabs Scribe v2 verstanden haben. Die Aufnahme wird nicht gespeichert. An den Besuchen der Kinder ändert das nichts.</p>
+      <p className="mt-1 text-sm text-tertiary">Einen Satz sprechen (höchstens 20 Sekunden). Sie sehen nebeneinander, was die Erkennung mit dem heutigen Hinweis «Deutsch» und mit der Sprache der Szene als Hinweis verstanden hat (gleiches Modell, keine Hinweiswörter). Die Aufnahme wird nicht gespeichert. An den Besuchen der Kinder ändert das nichts.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm text-primary">Sprache der Szene
+          <select className="min-h-9 rounded-lg border border-primary bg-primary px-2 text-sm text-primary" value={language} disabled={state === "recording" || state === "sending"} onChange={(e) => { const v = e.target.value as SceneLanguage; languageRef.current = v; setLanguage(v); }} data-testid="stt-compare-language">
+            {(Object.keys(LANGUAGE_DE) as SceneLanguage[]).map((l) => <option key={l} value={l}>{LANGUAGE_DE[l]}</option>)}
+          </select>
+        </label>
         {state === "recording" ? <button type="button" className={btn} onClick={stop} data-testid="stt-compare-stop">■ Fertig</button> : <button type="button" className={btn} onClick={() => void start()} disabled={state === "sending"} data-testid="stt-compare-start">● Aufnehmen</button>}
         <span className="text-sm text-tertiary" data-testid="stt-compare-state" data-state={state}>{state === "recording" ? "Aufnahme läuft … jetzt sprechen" : state === "sending" ? "wird verglichen …" : state === "trouble" ? "Hat nicht geklappt (Mikrofon erlaubt?)" : ""}</span>
       </div>
@@ -139,7 +150,7 @@ export function SttCompare() {
           <tbody>
             {round.results.map((r) => (
               <tr key={r.system} className="border-t border-secondary align-top" data-system={r.system}>
-                <th className="py-1 pr-3 font-medium text-primary">{SYSTEM_DE[r.system]}</th>
+                <th className="py-1 pr-3 font-medium text-primary">{systemLabel(r)}</th>
                 <td className="py-1 pr-3 text-primary">{r.ok ? (r.transcript ? `«${r.transcript}»` : "(nichts verstanden)") : `nicht verfügbar (${r.status})`}</td>
                 <td className="whitespace-nowrap py-1 text-tertiary">{r.ok ? `${(r.ms / 1000).toFixed(1)} s` : ""}</td>
               </tr>

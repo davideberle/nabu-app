@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUDITION_ID, AUDITION_SET_IDS, auditionPlan, auditionSetCharacters, ensureLibraryVoice, parseNarrationPost, RECORD_SET_CONFIRMS, recordAudition, STT_CLIP_LINES, STT_CLIP_VOICES, STT_CLIPS_ID } from "./family-narration-audition.ts";
 import { isPublicSafeScript, NARRATION_USD_PER_1000_CHARACTERS } from "./family-narration-store.ts";
-import { buildScribeTermsForm, compareStt, SCENE_KEYTERMS } from "./family-stt-compare.ts";
+import { buildSceneLanguageForm, compareStt, isSceneLanguage } from "./family-stt-compare.ts";
 import { listLibraryVoices, toLibraryVoice } from "./family-voice-library.ts";
 import { buildNoktSttForm } from "./family-learning-nokt-stt.ts";
 import { VOICE_SLOTS, resolveSlotVoiceId } from "./family-voice-registry.ts";
@@ -26,15 +26,18 @@ describe("Dec 7 fixed sets", () => {
     }
     equal(auditionPlan(AUDITION_ID).length, 9, "the Nov 18 set is unchanged");
   });
-  it("the speech test clips: 15 sentences over three adult voices incl. the four named ones; all sets of this round fit the approval", () => {
-    equal(STT_CLIP_LINES.length, 15);
-    deepStrictEqual(STT_CLIP_LINES.map((l) => l.line), Array.from({ length: 15 }, (_, i) => i + 1));
-    ok(STT_CLIP_LINES.every((l) => STT_CLIP_VOICES.some((v) => v.key === l.voice) && l.critical.length > 0 && l.critical.every((w) => l.ref.includes(w))));
+  it("the speech test clips: 15 sentences (de, es, en) by German adult voices incl. the four named ones, one repeated by a second voice; the round fits the approval even after one failed request", () => {
+    equal(STT_CLIP_LINES.length, 16);
+    deepStrictEqual(STT_CLIP_LINES.map((l) => l.line), Array.from({ length: 16 }, (_, i) => i + 1));
+    equal(new Set(STT_CLIP_LINES.map((l) => l.text)).size, 15);
+    ok(STT_CLIP_LINES.every((l) => STT_CLIP_VOICES.some((v) => v.key === l.voice) && isSceneLanguage(l.lang) && l.critical.length > 0 && l.critical.every((w) => l.ref.includes(w))));
     for (const s of ["Die Krebse sind rot und klein.", "Weil er starke Kiefer hat.", "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", "Necesitamos seis bolsas de cangrejo."]) ok(STT_CLIP_LINES.some((l) => l.text === s), s);
-    equal(new Set(STT_CLIP_LINES.map((l) => l.voice)).size, 3);
-    const round = AUDITION_SET_IDS.filter((id) => id !== AUDITION_ID).reduce((n, id) => n + auditionSetCharacters(id), 0);
-    ok(round + 120 <= APPROVED, `${round} characters`);
-    ok((round * NARRATION_USD_PER_1000_CHARACTERS) / 1000 < 0.15);
+    deepStrictEqual([...new Set(STT_CLIP_LINES.map((l) => l.lang))].sort(), ["de", "en", "es"]);
+    equal(new Set(STT_CLIP_LINES.filter((l) => l.text === "Die Krebse sind rot und klein.").map((l) => l.voice)).size, 2);
+    const baumann = 4 * (111 + 112);
+    const clips = auditionSetCharacters(STT_CLIPS_ID);
+    ok(clips + baumann + 112 <= APPROVED, `${clips} + ${baumann}`);
+    ok(((clips + baumann) * NARRATION_USD_PER_1000_CHARACTERS) / 1000 < 0.15);
   });
   it("each new set is reached only by its own confirm word; the body stays strict", () => {
     deepStrictEqual(parseNarrationPost({ confirm: "record-stt-clips", maxCharacters: 500 }), { ok: true, value: { mode: "record-stt-clips", maxCharacters: 500 } });
@@ -91,27 +94,31 @@ describe("Dec 7 voice library listing (read-only)", () => {
   });
 });
 
-describe("Dec 7 recognizer comparison (owner only)", () => {
-  it("today's request is exactly Nokt's (model + German hint); keyterms go only to the third set-up and are fixed scene words", async () => {
+describe("Dec 7 recognizer comparison (owner only, same provider and model as today)", () => {
+  it("(a) is exactly Nokt's request; (b) differs only in the value of the one language hint; no prompt, no keywords, no other provider", async () => {
     const file = new File([new Uint8Array([1, 2, 3])], "a.wav", { type: "audio/wav" });
     const sent: { url: string; fields: [string, string][] }[] = [];
-    const fetchImpl = (async (url: string, init: RequestInit) => { sent.push({ url, fields: [...(init.body as FormData).entries()].filter(([, v]) => typeof v === "string") as [string, string][] }); return Response.json({ text: " hallo " }); }) as unknown as typeof fetch;
+    const fetchImpl = (async (url: string, init: RequestInit) => { sent.push({ url, fields: [...(init.body as FormData).entries()].filter(([, v]) => typeof v === "string") as [string, string][] }); return Response.json({ text: " hola " }); }) as unknown as typeof fetch;
     let t = 0;
-    const r = await compareStt(file, { env: { OPENAI_API_KEY: "o", ELEVENLABS_API_KEY: "e" }, fetchImpl, now: () => (t += 100) });
-    deepStrictEqual(r.map((x) => [x.system, x.ok, x.transcript, x.ms]), [["today", true, "hallo", 100], ["scribe", true, "hallo", 100], ["scribe-terms", true, "hallo", 100]]);
+    const r = await compareStt(file, "es", { env: { OPENAI_API_KEY: "o", ELEVENLABS_API_KEY: "e" }, fetchImpl, now: () => (t += 100) });
+    deepStrictEqual(r.map((x) => [x.system, x.hint, x.ok, x.transcript, x.ms]), [["today", "de", true, "hola", 100], ["scene-language", "es", true, "hola", 100]]);
+    ok(sent.every((s) => s.url === "https://api.openai.com/v1/audio/transcriptions"));
     deepStrictEqual(sent[0].fields, [...buildNoktSttForm(file).entries()].filter(([, v]) => typeof v === "string"));
-    ok(!sent[0].fields.some(([k]) => /prompt|keyterms|keywords/.test(k)) && !sent[1].fields.some(([k]) => k === "keyterms"));
-    deepStrictEqual(sent[2].fields.filter(([k]) => k === "keyterms").map(([, v]) => v), [...SCENE_KEYTERMS]);
-    deepStrictEqual([...buildScribeTermsForm(file).getAll("keyterms")], [...SCENE_KEYTERMS]);
-    ok(SCENE_KEYTERMS.length <= 100 && SCENE_KEYTERMS.every((k) => k.length <= 50 && k.split(" ").length <= 5 && !/klein|rot\b/i.test(k)));
-    const none = await compareStt(file, { env: {}, fetchImpl });
-    ok(none.every((x) => !x.ok && x.status === 503));
+    deepStrictEqual(sent[1].fields, [["model", "gpt-transcribe"], ["languages[]", "es"]]);
+    deepStrictEqual([...buildSceneLanguageForm(file, "de").entries()].filter(([, v]) => typeof v === "string"), sent[0].fields, "for a German scene (b) is the same request as (a)");
+    ok(sent.every((s) => !s.fields.some(([k]) => /prompt|keyterms|keywords/.test(k))));
+    ok(isSceneLanguage("en") && !isSceneLanguage("fr") && !isSceneLanguage(null));
+    const none = await compareStt(file, "en", { env: { ELEVENLABS_API_KEY: "e" }, fetchImpl });
+    ok(none.length === 2 && none.every((x) => !x.ok && x.status === 503));
+    equal(sent.length, 2);
   });
-  it("only owner routes and the owner page use the comparison; the child recognizer file is untouched by it", () => {
+  it("only owner routes and the owner page use the comparison; it never calls ElevenLabs and the child recognizer file is unchanged by it", () => {
     const root = fileURLToPath(new URL("..", import.meta.url));
     const files = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? files(join(d, n)) : [join(d, n)]));
     const users = files(root).filter((f) => !f.endsWith(".test.ts") && /family-stt-compare|owner-audio-lab|family-voice-library/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length)).sort();
     deepStrictEqual(users, ["app/api/family/learning/parent/narration/route.ts", "app/api/family/learning/parent/stt-compare/route.ts", "app/family/learn/parent/client.tsx"]);
-    ok(!readFileSync(join(root, "lib/family-learning-nokt-stt.ts"), "utf8").includes("keyterms\""));
+    const lib = readFileSync(join(root, "lib/family-stt-compare.ts"), "utf8");
+    ok(!/elevenlabs\.io|xi-api-key|keyterms"|scribe_v2/.test(lib));
+    ok(!/scribe|elevenlabs/i.test(readFileSync(join(root, "components/family/learning/owner-audio-lab.tsx"), "utf8").split("export function SttCompare")[1]));
   });
 });

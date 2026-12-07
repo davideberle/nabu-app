@@ -64,26 +64,29 @@ export const STT_CLIP_VOICES: readonly AuditionVoice[] = Object.freeze([
   Object.freeze({ key: "houssin", label: "Houssin", voiceId: "FLS69P9dGulv5mPvrR3L" }),
 ]);
 /**
- * Fifteen short sentences (German, two Spanish, two Swiss-German-ish, three with «ähm»), one voice each. `ref` is what a correct
- * transcript says (for the two dialect lines: the Standard German meaning); `critical` are the task words that must come through.
+ * Fifteen short sentences of the kind a child says in Visit 12: nine German (two Swiss-German-ish, two with «ähm»), four Spanish,
+ * two English — all spoken by GERMAN voices, like a German-speaking child talking to Rosa or June. `lang` is the language of the
+ * scene's character; `ref` is what a correct transcript says (for the dialect lines: the Standard German meaning); `critical` are
+ * the task words that must come through. One voice each; the sentence that went wrong in Visit 12 has a second voice (line 16).
  */
-export const STT_CLIP_LINES: readonly { readonly line: number; readonly voice: string; readonly text: string; readonly ref: string; readonly critical: readonly string[] }[] = Object.freeze([
-  { line: 1, voice: "emilia", text: "Die Krebse sind rot und klein.", ref: "Die Krebse sind rot und klein.", critical: ["Krebse", "rot", "klein"] },
-  { line: 2, voice: "emilia", text: "Weil er starke Kiefer hat.", ref: "Weil er starke Kiefer hat.", critical: ["Kiefer"] },
-  { line: 3, voice: "emilia", text: "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", ref: "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", critical: ["Plastiksack", "Qualle"] },
-  { line: 4, voice: "emilia", text: "Necesitamos seis bolsas de cangrejo.", ref: "Necesitamos seis bolsas de cangrejo.", critical: ["seis", "bolsas", "cangrejo"] },
-  { line: 5, voice: "emilia", text: "Ähm, Flip frisst, ähm, keinen Salat.", ref: "Flip frisst keinen Salat.", critical: ["Flip", "Salat"] },
-  { line: 6, voice: "sabrina", text: "Er frisst Quallen und Seegras.", ref: "Er frisst Quallen und Seegras.", critical: ["Quallen", "Seegras"] },
-  { line: 7, voice: "houssin", text: "Ich glaube, Flip hat Hunger.", ref: "Ich glaube, Flip hat Hunger.", critical: ["Flip", "Hunger"] },
-  { line: 8, voice: "sabrina", text: "Wir brauchen sechs Säcke Krebse.", ref: "Wir brauchen sechs Säcke Krebse.", critical: ["sechs", "Krebse"] },
-  { line: 9, voice: "houssin", text: "Die Qualle ist durchsichtig.", ref: "Die Qualle ist durchsichtig.", critical: ["Qualle"] },
-  { line: 10, voice: "emilia", text: "Ähm, ich weiss es nicht genau.", ref: "Ich weiss es nicht genau.", critical: ["nicht"] },
-  { line: 11, voice: "sabrina", text: "Das isch en Plastiksack, kei Qualle.", ref: "Das ist ein Plastiksack, keine Qualle.", critical: ["Plastiksack", "Qualle"] },
-  { line: 12, voice: "houssin", text: "Er het starchi Chiefer.", ref: "Er hat starke Kiefer.", critical: ["Kiefer"] },
-  { line: 13, voice: "sabrina", text: "La bomba no funciona.", ref: "La bomba no funciona.", critical: ["bomba"] },
-  { line: 14, voice: "houssin", text: "Ich frage Herrn Baumann.", ref: "Ich frage Herrn Baumann.", critical: ["Baumann"] },
-  { line: 15, voice: "emilia", text: "Die Schere vom Krebs ist stark.", ref: "Die Schere vom Krebs ist stark.", critical: ["Schere", "Krebs"] },
-].map((l) => Object.freeze({ ...l, critical: Object.freeze(l.critical) })));
+export const STT_CLIP_LINES: readonly { readonly line: number; readonly voice: string; readonly lang: "de" | "es" | "en"; readonly text: string; readonly ref: string; readonly critical: readonly string[] }[] = Object.freeze(([
+  { line: 1, voice: "emilia", lang: "de", text: "Die Krebse sind rot und klein.", ref: "Die Krebse sind rot und klein.", critical: ["Krebse", "rot", "klein"] },
+  { line: 2, voice: "emilia", lang: "de", text: "Weil er starke Kiefer hat.", ref: "Weil er starke Kiefer hat.", critical: ["Kiefer"] },
+  { line: 3, voice: "sabrina", lang: "de", text: "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", ref: "Das ist ein Plastiksack, der sieht aus wie eine Qualle.", critical: ["Plastiksack", "Qualle"] },
+  { line: 4, voice: "emilia", lang: "es", text: "Necesitamos seis bolsas de cangrejo.", ref: "Necesitamos seis bolsas de cangrejo.", critical: ["seis", "bolsas", "cangrejo"] },
+  { line: 5, voice: "emilia", lang: "de", text: "Ähm, Flip frisst, ähm, keinen Salat.", ref: "Flip frisst keinen Salat.", critical: ["Flip", "Salat"] },
+  { line: 6, voice: "houssin", lang: "de", text: "Er frisst Quallen und Seegras.", ref: "Er frisst Quallen und Seegras.", critical: ["Quallen", "Seegras"] },
+  { line: 7, voice: "sabrina", lang: "de", text: "Das isch en Plastiksack, kei Qualle.", ref: "Das ist ein Plastiksack, keine Qualle.", critical: ["Plastiksack", "Qualle"] },
+  { line: 8, voice: "houssin", lang: "de", text: "Er het starchi Chiefer.", ref: "Er hat starke Kiefer.", critical: ["Kiefer"] },
+  { line: 9, voice: "emilia", lang: "de", text: "Ähm, ich weiss es nicht genau.", ref: "Ich weiss es nicht genau.", critical: ["nicht"] },
+  { line: 10, voice: "sabrina", lang: "es", text: "La bomba no funciona.", ref: "La bomba no funciona.", critical: ["bomba"] },
+  { line: 11, voice: "houssin", lang: "es", text: "La tortuga come medusas.", ref: "La tortuga come medusas.", critical: ["tortuga", "medusas"] },
+  { line: 12, voice: "emilia", lang: "es", text: "Hay seis cangrejos rojos.", ref: "Hay seis cangrejos rojos.", critical: ["seis", "cangrejos"] },
+  { line: 13, voice: "sabrina", lang: "en", text: "The turtle eats crabs.", ref: "The turtle eats crabs.", critical: ["turtle", "crabs"] },
+  { line: 14, voice: "emilia", lang: "en", text: "It looks like a jellyfish.", ref: "It looks like a jellyfish.", critical: ["jellyfish"] },
+  { line: 15, voice: "houssin", lang: "de", text: "Die Schere vom Krebs ist stark.", ref: "Die Schere vom Krebs ist stark.", critical: ["Schere", "Krebs"] },
+  { line: 16, voice: "houssin", lang: "de", text: "Die Krebse sind rot und klein.", ref: "Die Krebse sind rot und klein.", critical: ["Krebse", "rot", "klein"] },
+] as const).map((l) => Object.freeze({ ...l, critical: Object.freeze([...l.critical]) })));
 
 export const AUDITION_SET_IDS = [AUDITION_ID, STT_CLIPS_ID] as const;
 export type AuditionSetId = (typeof AUDITION_SET_IDS)[number];
