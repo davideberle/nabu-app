@@ -699,7 +699,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
             busy={busy}
             speech={speech}
             noktMode={view.nokt?.mode ?? "unavailable"}
-            noktTranscribe={view.nokt?.mic ? (audio, fileName, signal) => learning.transcribeNokt(child, audio, fileName, { signal }) : null}
+            noktTranscribe={view.nokt?.mic ? (audio, fileName, signal, language) => learning.transcribeNokt(child, audio, fileName, { signal, language }) : null}
             noktTurn={async (turn, signal) => {
               const current = viewRef.current;
               if (!current) return { kind: "failed" };
@@ -754,7 +754,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
             speech={speech}
             nokt={{
               mode: view.nokt?.mode ?? "unavailable",
-              transcribe: view.nokt?.mic ? (audio, fileName, signal) => learning.transcribeNokt(child, audio, fileName, { signal }) : null,
+              transcribe: view.nokt?.mic ? (audio, fileName, signal, language) => learning.transcribeNokt(child, audio, fileName, { signal, language }) : null,
               taskTurn: async (turn, signal) => {
                 const current = viewRef.current;
                 if (!current) return { kind: "failed" };
@@ -916,7 +916,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
                     key={identityKey(view)}
                     debrief={view.questDebrief}
                     busy={busy}
-                    transcribe={view.nokt?.mic ? (audio, fileName, signal) => learning.transcribeNokt(child, audio, fileName, { signal }) : null}
+                    transcribe={view.nokt?.mic ? (audio, fileName, signal, language) => learning.transcribeNokt(child, audio, fileName, { signal, language }) : null}
                     onFinish={async (answers) => {
                       const identity = visitIdentity();
                       // The server accepts [A-Za-z0-9._-] only (the timestamp's colons are not allowed).
@@ -961,7 +961,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
                     view={view}
                     busy={busy}
                     speech={speech}
-                    transcribe={view.nokt?.mic ? (audio, fileName, signal) => learning.transcribeNokt(child, audio, fileName, { signal }) : null}
+                    transcribe={view.nokt?.mic ? (audio, fileName, signal, language) => learning.transcribeNokt(child, audio, fileName, { signal, language }) : null}
                     turn={view.nokt && view.nokt.mode !== "unavailable" ? talkTurn : null}
                     noktTelemetry={noktTelemetry}
                     onFeedback={(feedback) => mutate({ op: "closing-feedback", feedback } as LearningOp)}

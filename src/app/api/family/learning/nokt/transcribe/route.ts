@@ -1,11 +1,13 @@
 import { refuse, NO_STORE, requireChildLearning } from "@/lib/family-learning-auth";
 import { loadLearningContent } from "@/lib/family-learning-content-server";
-import { noktSttFailure, noktSttModeFromEnv, noktTranscriberFor, NoktSttUpstreamError } from "@/lib/family-learning-nokt-stt";
+import { noktSttFailure, noktSttModeFromEnv, noktTranscriberFor, NoktSttUpstreamError, parseNoktSttLanguage } from "@/lib/family-learning-nokt-stt";
 import { AUDIO_UPLOAD_ISSUE_MESSAGES, checkAudioUpload, createTranscriptionAdmission } from "@/lib/family-transcription";
 
 /**
  * POST /api/family/learning/nokt/transcribe — one push-to-talk turn for Nokt.
  * multipart/form-data with an `audio` file → `{ transcript, provider, model }`.
+ * Optional `language` (de | es | en, Dec 7 2026): the language of the scene's character, sent as the recognizer's ONE
+ * language hint; absent = German as before; any other value is refused. No prompt, no keywords.
  * The transcript goes back to the child, who sees it, may correct it and
  * decides whether to send it; this route never forwards it anywhere.
  *
@@ -49,9 +51,11 @@ export async function POST(request: Request) {
   }
   const upload = checkAudioUpload(formData.get("audio"));
   if (!upload.ok) return refuse(400, AUDIO_UPLOAD_ISSUE_MESSAGES[upload.issue]);
+  const language = parseNoktSttLanguage(formData.get("language"));
+  if (!language) return refuse(400, "Unsupported language");
 
   try {
-    const result = await transcriber.transcribe(upload.file, request.signal);
+    const result = await transcriber.transcribe(upload.file, request.signal, language);
     return Response.json(result, { headers: NO_STORE });
   } catch (error) {
     if (request.signal.aborted) return refuse(499, "Cancelled");

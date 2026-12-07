@@ -225,7 +225,7 @@ function HomeNokt({ child, view, client, onView }: { child: ChildId; view: Child
         initialLines={session?.lines ?? []}
         opener={false}
         speech={speech}
-        transcribe={view.nokt?.mic ? (audio, fileName, signal) => client.transcribeNokt(child, audio, fileName, { signal }) : null}
+        transcribe={view.nokt?.mic ? (audio, fileName, signal, language) => client.transcribeNokt(child, audio, fileName, { signal, language }) : null}
         turn={turn}
         testId="nokt-home"
       />

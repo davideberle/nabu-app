@@ -39,7 +39,7 @@ export type NoktActivity = { state: NoktTelemetryState; sessionId: string | null
 export type NoktActivityRef = { current: NoktActivity };
 
 /** Uploads one recorded turn; the signal cancels upload and provider call. Bound to the child by the caller. */
-export type NoktTranscribe = (audio: Blob, fileName: string, signal: AbortSignal) => Promise<NoktTranscribeOutcome>;
+export type NoktTranscribe = (audio: Blob, fileName: string, signal: AbortSignal, /** The scene character's language (character talk only). */ language?: "de" | "es" | "en") => Promise<NoktTranscribeOutcome>;
 /** One Nokt turn through the server (dispatch → backend → verified reply); the caller adopts the returned view. */
 export type NoktTurnFn = (turn: NoktTurnInput, signal: AbortSignal) => Promise<{ kind: "shown"; say: string; ended?: boolean } | { kind: "withheld"; line: string; ended?: boolean } | { kind: "exhausted" } | { kind: "failed" } | { kind: "cancelled" }>;
 

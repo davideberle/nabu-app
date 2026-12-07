@@ -102,7 +102,8 @@ export type LearningClient = {
    */
   deviceAudio: (childId: ChildId, reason: DeviceAudioReason) => Promise<"sent" | "off" | "throttled" | "failed">;
   /** Upload one recorded turn for Nokt; aborting `signal` cancels the upload and the server's provider call. */
-  transcribeNokt: (childId: ChildId, audio: Blob, fileName: string, options: { signal: AbortSignal }) => Promise<NoktTranscribeOutcome>;
+  /** `language`: the scene character's language (Dec 7 2026), sent only when it is not German; the server's default stays German. */
+  transcribeNokt: (childId: ChildId, audio: Blob, fileName: string, options: { signal: AbortSignal; language?: "de" | "es" | "en" }) => Promise<NoktTranscribeOutcome>;
   reset: () => void;
   peekSession: () => LearningSessionInfo | null;
 };
@@ -338,6 +339,7 @@ export function createLearningClient(deps: LearningClientDeps = {}): LearningCli
       if (!info) return { ok: false, failure: "no-session" };
       const form = new FormData();
       form.append("audio", audio, fileName);
+      if (options.language && options.language !== "de") form.append("language", options.language);
       let response: Response;
       try {
         response = await doFetch(LEARNING_NOKT_TRANSCRIBE_PATH, { method: "POST", headers: { Authorization: `Bearer ${info.token}` }, body: form, signal: options.signal, cache: "no-store" });

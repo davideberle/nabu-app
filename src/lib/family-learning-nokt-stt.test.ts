@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 // Unit tests for Nokt's microphone transcription adapter and its client call.
 // Fake fetch only: no network, no key, no provider call, fictional audio bytes.
 //
@@ -19,7 +21,7 @@ import {
   NoktSttUpstreamError,
   OPENAI_TRANSCRIPTIONS_URL,
   openAiNoktTranscriber,
-} from "./family-learning-nokt-stt.ts";
+ parseNoktSttLanguage } from "./family-learning-nokt-stt.ts";
 
 const audio = () => new File([new Uint8Array([1, 2, 3, 4])], "utterance.m4a", { type: "audio/mp4" });
 const ISOLATED = { NABU_DB_DIR: "/tmp/fixture-db", FAMILY_NOKT_FICTIONAL_STUB: "1" };
@@ -45,8 +47,36 @@ describe("Nokt STT — owner selection gpt-transcribe, no expected-answer bias",
     deepEqual(form.getAll("languages[]"), ["de"]);
     equal(form.get("prompt"), null);
     equal(form.getAll("keywords[]").length, 0);
-    // The adapter's signature takes no task context at all: there is no way to pass an answer key in.
-    equal(openAiNoktTranscriber(FAKE_KEY).transcribe.length, 2);
+    // The adapter's signature takes no task context: besides the audio and the signal only the scene's language (a closed
+    // set of three codes, Dec 7 2026) can be passed — there is no way to pass an answer key in.
+    equal(openAiNoktTranscriber(FAKE_KEY).transcribe.length, 3);
+  });
+
+  it("Dec 7: a character scene's language is the ONE hint (es, en, de); still three fields, no prompt, no keywords; absent stays German", async () => {
+    for (const language of ["es", "en", "de"] as const) {
+      const form = buildNoktSttForm(audio(), language);
+      deepEqual([...form.keys()].sort(), ["file", "languages[]", "model"]);
+      deepEqual(form.getAll("languages[]"), [language]);
+      equal(form.get("prompt"), null);
+    }
+    deepEqual(parseNoktSttLanguage(null), "de");
+    deepEqual(parseNoktSttLanguage(""), "de");
+    deepEqual([parseNoktSttLanguage("es"), parseNoktSttLanguage("en"), parseNoktSttLanguage("de")], ["es", "en", "de"]);
+    for (const bad of ["fr", "ES", "de,es", "krebse", 5, {}, new Blob(["x"])]) equal(parseNoktSttLanguage(bad), null, String(bad));
+    const f = fakeFetch(() => Response.json({ text: "seis bolsas" }));
+    await openAiNoktTranscriber(FAKE_KEY, { fetchImpl: f.impl }).transcribe(audio(), new AbortController().signal, "es");
+    deepEqual((f.calls[0].init.body as FormData).getAll("languages[]"), ["es"]);
+    await openAiNoktTranscriber(FAKE_KEY, { fetchImpl: f.impl }).transcribe(audio(), new AbortController().signal);
+    deepEqual((f.calls[1].init.body as FormData).getAll("languages[]"), ["de"]);
+    // The Nokt route reads the closed field and refuses anything else; Ida's route passes no language at all (always German).
+    const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+    const nokt = read("../app/api/family/learning/nokt/transcribe/route.ts");
+    ok(nokt.includes('parseNoktSttLanguage(formData.get("language"))') && nokt.includes('refuse(400, "Unsupported language")') && nokt.includes("transcriber.transcribe(upload.file, request.signal, language)"));
+    const ida = read("../app/api/family/learning/ida/transcribe/route.ts");
+    ok(ida.includes("transcriber.transcribe(upload.file, request.signal)") && !ida.includes("language"));
+    // The character conversation passes its speaker's language; the client sends the field only when it is not German.
+    ok(read("../components/family/learning/nokt-talk.tsx").includes("transcribe(audio, fileName, signal, speaker.language)"));
+    ok(read("./family-learning-client.ts").includes('if (options.language && options.language !== "de") form.append("language", options.language);'));
   });
 
   it("posts to the documented transcription endpoint with the key as bearer and returns the trimmed text", async () => {

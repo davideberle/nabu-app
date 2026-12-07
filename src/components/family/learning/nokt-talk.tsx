@@ -362,7 +362,8 @@ export function NoktTalk({
         <>
           {transcribe ? (
             <NoktMic
-              transcribe={transcribe}
+              // Dec 7: in a character conversation the recognizer's one language hint is the character's language.
+              transcribe={speaker ? (audio, fileName, signal) => transcribe(audio, fileName, signal, speaker.language) : transcribe}
               onTranscript={(text) => {
                 setDraft(text.slice(0, 300));
                 setVia("voice");

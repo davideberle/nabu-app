@@ -16,6 +16,11 @@
 // answer key — a recognizer nudged toward the expected answer would turn a
 // child's wrong «fünf» into the right «vier» before anyone heard it.
 //
+// Language hint (David, December 7, 2026, 17:41, after the comparison in STT-COMPARISON.md): in a character conversation the
+// ONE hint is the language of the scene's character — `es` for Rosa and Dr. Mateo, `en` for June, `de` for Herr Baumann, Nokt
+// and everything else (and always `de` for Ida, whose route never passes a language). Still exactly three fields: model, audio,
+// one language. The bias rule above is unchanged: no `prompt`, no keywords.
+//
 // Audio and transcript are transient: never written, never logged. Errors
 // carry the upstream status only.
 //
@@ -46,6 +51,14 @@ export const NOKT_STT_MODEL = "gpt-transcribe";
  * (Rosa's and June's lines) helps or hurts German recognition is unmeasured.
  */
 export const NOKT_STT_LANGUAGES = ["de"] as const;
+/** The closed set a scene may name; anything else is refused by the route. */
+export const NOKT_SCENE_LANGUAGES = ["de", "es", "en"] as const;
+export type NoktSttLanguage = (typeof NOKT_SCENE_LANGUAGES)[number];
+/** The route's reading of the optional `language` form field: absent → German (as before); a value outside the closed set → null. */
+export function parseNoktSttLanguage(value: unknown): NoktSttLanguage | null {
+  if (value === null || value === undefined || value === "") return "de";
+  return typeof value === "string" && (NOKT_SCENE_LANGUAGES as readonly string[]).includes(value) ? (value as NoktSttLanguage) : null;
+}
 /** OpenAI documents 25 MB per file; the household upload bound (15 MB) is tighter and applies first. */
 export const OPENAI_MAX_FILE_BYTES = 25 * 1024 * 1024;
 /** A spoken turn is short; a stuck upstream must not leave the child on "ich schreibe mit". */
@@ -57,7 +70,8 @@ export type NoktTranscription = { transcript: string; provider: "openai" | "fict
 export type NoktTranscriber = {
   provider: NoktTranscription["provider"];
   model: string;
-  transcribe: (file: File, signal: AbortSignal) => Promise<NoktTranscription>;
+  /** `language`: the scene's language as the one hint; omitted = German (Nokt, Ida, every caller before Dec 7). */
+  transcribe: (file: File, signal: AbortSignal, language?: NoktSttLanguage) => Promise<NoktTranscription>;
 };
 
 export type NoktSttMode =
@@ -85,11 +99,12 @@ export function noktSttModeFromEnv(env: Record<string, string | undefined>): Nok
 }
 
 /** The multipart body sent to OpenAI, exported so tests prove exactly what is — and is not — sent. */
-export function buildNoktSttForm(file: File): FormData {
+export function buildNoktSttForm(file: File, language?: NoktSttLanguage): FormData {
   const form = new FormData();
   form.append("model", NOKT_STT_MODEL);
   form.append("file", file);
-  for (const language of NOKT_STT_LANGUAGES) form.append("languages[]", language);
+  // One hint: the scene's language when the caller names it, otherwise German as before.
+  for (const hint of language ? [language] : NOKT_STT_LANGUAGES) form.append("languages[]", hint);
   return form;
 }
 
@@ -108,12 +123,12 @@ export function openAiNoktTranscriber(apiKey: string, deps: { fetchImpl?: typeof
   return {
     provider: "openai",
     model: NOKT_STT_MODEL,
-    async transcribe(file, signal) {
+    async transcribe(file, signal, language) {
       // The caller's signal (the child cancelled, closed Nokt or changed task) and a bounded timeout both abort the upstream call.
       const response = await doFetch(OPENAI_TRANSCRIPTIONS_URL, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}` },
-        body: buildNoktSttForm(file),
+        body: buildNoktSttForm(file, language),
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
       // Status only: the upstream body may quote the request and is never read into a log.
