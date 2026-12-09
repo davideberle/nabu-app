@@ -471,3 +471,19 @@ it('offers three illustrated dinners per hotel and keeps settled logistics off t
  const read=(s:string)=>readFileSync(new URL(s,import.meta.url),'utf8');const food=JSON.parse(read('../data/travel/egypt-dinners.json'));equal(food.length,6);equal(new Set(food.map((x:{name:string})=>x.name)).size,6);for(const x of food){match(x.image,/^data:image\/jpeg;base64,\/9j\//);ok(x.walk&&x.map&&x.description&&x.credit&&x.url);}
  const page=read('../app/travel/[trip]/trip-content.tsx');const tasks=page.split('const openTopics=')[1].split('export function Cruise')[0];doesNotMatch(tasks,/visa|safari|Red Sea/i);doesNotMatch(read('../data/travel/egypt-days.json'),/Included in the safari|group outing is not booked/i);match(page,/DinnerOptions aswan/);
 });
+
+it('binds each paid Nut Travel excursion to its own day and makes self-guided stops usable',()=>{
+ const read=(s:string)=>readFileSync(new URL(s,import.meta.url),'utf8');
+ const days=JSON.parse(read('../data/travel/egypt-days.json'));
+ const visits=days.flatMap((d:{date:string,rows:string[][]})=>d.rows.filter(r=>r[0].includes('· paid')).map(r=>[d.date,r[0]]));
+ deepStrictEqual(visits,[['Fri 18 Dec','14:30–18:15 · Private Nubian village tour · paid'],['Sat 19 Dec','08:00–11:00 · Private Philae tour · paid']]);
+ const page=read('../app/travel/[trip]/trip-content.tsx');
+ match(page,/USD 310 paid for both/);match(page,/Don’t board either boat without the right jackets/);match(page,/tel:\+201015360145/);
+ match(days[2].rows[1][1],/admission are included for all four. No High Dam stop/);
+ const sights=JSON.parse(read('../data/travel/egypt-sights.json'));
+ for(const [id,price] of [['kom','450'],['edfu','550'],['luxor','500'],['karnak','600']]){
+  match(JSON.stringify(sights[id].notes),new RegExp(`EGP ${price} adult`));
+  match(page,new RegExp(`${id}:\\[\\['[^']+','https://www.google.com/maps/`));
+ }
+ doesNotMatch(JSON.stringify(sights.philae.notes),/quoted|not a booking|buy separate tickets/i);
+});
