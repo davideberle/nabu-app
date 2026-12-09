@@ -478,7 +478,7 @@ it('binds each paid Nut Travel excursion to its own day and makes self-guided st
  const visits=days.flatMap((d:{date:string,rows:string[][]})=>d.rows.filter(r=>r[0].includes('· paid')).map(r=>[d.date,r[0]]));
  deepStrictEqual(visits,[['Fri 18 Dec','14:30–18:15 · Private Nubian village tour · paid'],['Sat 19 Dec','08:00–11:00 · Private Philae tour · paid']]);
  const page=read('../app/travel/[trip]/trip-content.tsx');
- match(page,/USD 310 paid for both/);match(page,/Don’t board either boat without the right jackets/);match(page,/tel:\+201015360145/);
+ match(page,/USD 310 paid for both/);doesNotMatch(page,/Before either boat trip · Equipment and pickup/);match(page,/Temple floor plan · Oxford/);match(page,/One-page labeled floor plan/);
  match(days[2].rows[1][1],/admission are included for all four. No High Dam stop/);
  const sights=JSON.parse(read('../data/travel/egypt-sights.json'));
  for(const [id,price] of [['kom','450'],['edfu','550'],['luxor','500'],['karnak','600']]){
