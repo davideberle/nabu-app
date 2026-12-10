@@ -64,6 +64,14 @@ export type MissionQuestion = {
   de?: { prompt: string; retryHint?: string; options?: Record<string, string> };
   /** Dec 7 (review): tries before the answer is shown, when it differs from the mission rule (1 = one committed answer). */
   maxTries?: number;
+  /**
+   * Dec 10 (Visit 14, BUILD-BRIEF A4): a hearing question. The word is only heard (the character's recorded `say` line, again
+   * slower as `slow` after a miss); the written `word` (and its contrast `pair`) appears only once the question is resolved —
+   * the double letter would give the answer away.
+   */
+  hear?: { say: string; slow: string; word: string; pair?: string };
+  /** Dec 10 (`spell`): other letter strings that are also right (e.g. the whole word «Flosse» for the gap «ss»). */
+  alsoAccept?: string[];
 };
 
 export type MissionField = { key: string; label: string; answer: number };
@@ -230,6 +238,12 @@ export type MissionSolve = {
   /** Dec 7 (Visit 13): the facts' reviewed German in a Spanish scene (same order), only behind «Was heisst das?». */
   factsDe?: string[];
   /**
+   * Dec 10 (Visit 14, BUILD-BRIEF A2): the place-value chart. The digits of `from` stand in their columns (Tausender · Hunderter ·
+   * Zehner · Einer); he moves each digit one column to the left («× 10») — the questions open once every digit moved. Recorded
+   * (support «chart», not help).
+   */
+  chart?: { from: number; times: 10 };
+  /**
    * Dec 7 (Visit 13, BUILD-BRIEF A7): discover first — he drags `groups × per` bundles of `unit` from a pile into `groups` boxes
    * (mouse, snapping); the questions open once every box is full. Recorded (support «bundles», not help).
    */
@@ -276,6 +290,8 @@ export type MissionDecide = {
     id: string; label: string; viable?: boolean; feedback?: string; grid?: MissionGrid | null; picture?: string;
     guard?: string; own?: boolean; word?: string;
     effect?: MissionEffect; afterPicture?: string; after?: MissionLine[];
+    /** Dec 10 (Visit 14): the option card's short facts (two lines under its picture), and its price tag. */
+    facts?: string[];
   }[];
   /** Nov 8 arcs: the choice is kept for later visits (`state.story`), e.g. the turtle's name or the roof color. */
   storyKey?: "turtleName" | "roofColor" | "birdFood" | "chickName";
@@ -364,6 +380,10 @@ export const WORKSHOP_PICTURES = [
   "photo-loggerhead-flipper", "photo-plastic-bag", "photo-turtle-fishing-line", "photo-ghost-net", "photo-loggerhead-diving", "photo-rehab-pool",
   "diagram-hand-flipper", "diagram-flipper-count", "fist-vs-hand", "act-swim", "act-sleep", "act-eat", "pond-4m", "plan-week",
   "zehner-bundles", "stopwatch", "kasse-17", "shelf-guantes", "logbook-dives",
+  // Dec 10 — Santiago Visit 14 «Flips Freilassung» (panels and photos are webp; the rest is drawn in code)
+  "v15-p01-briefing", "v15-p03-box", "v15-p05-release", "v15-p05b-release-boat", "v15-p07-chapter-complete", "v15-p08-cliffhanger",
+  "photo-transport-box", "photo-satellite-tag", "photo-lizard-sun",
+  "thermo-you-flip", "forecast-week", "place-strand", "place-hafen", "place-felsen", "towel", "bucket-water", "fish", "toalla-steady", "why-play", "kasse-16", "way-cart", "way-boat", "pv-383-600",
 ] as const;
 export type WorkshopPicture = (typeof WORKSHOP_PICTURES)[number];
 
@@ -507,6 +527,16 @@ export type MissionStep = {
   shelf?: Record<string, { shown: number; needed: number }>;
   /** Dec 7: a second picture beside the step's picture (a real photo next to a diagram). */
   photo?: string;
+  /**
+   * Dec 10 (Visit 14, BUILD-BRIEF A1): a step of one branch of a free choice (`consequence` decide): locked until that choice is
+   * made, offered only when he chose `option` (else `not-needed`). A resumed visit shows the same branch (the choice is in the run).
+   */
+  branch?: { step: string; option: string };
+  /**
+   * Dec 10 (Visit 14, BUILD-BRIEF A3): Flips Karte, the living sea map. `km` = a fixed distance (the first day); `from` = his
+   * committed answer of that part (dots appear only after he commits); `after` = what the map adds once this step is answered.
+   */
+  seaMap?: { kmPerDay: number; km?: number; from?: { step: string; part: string }; after?: { km?: number; rapita?: boolean } };
 };
 
 export type MissionWorldChange = {
@@ -652,10 +682,13 @@ export const EXPECTED_MISSION_STEP_IDS_FILL: readonly string[] = ["F1-POND", "F1
 export const EXPECTED_MISSION_IDS_V11: readonly string[] = [...EXPECTED_MISSION_IDS_V10, "MISSION-FLIP-FOOD"];
 export const EXPECTED_MISSION_STEP_IDS_FLIP: readonly string[] = ["Q1-BRIEFING", "Q2-ARTEN", "Q2-PANZER", "Q2-KOPF", "Q2-GRAS", "Q3-PLATES", "Q3E-PLATES-HELP", "Q3H-GREEN", "Q4-FOOD", "Q5-PLASTIC", "Q5H-WHY", "Q5T-PLASTIK", "Q6-NULLEN", "Q6-GRAMS", "Q6E-KILO", "Q6H-SCALE", "Q7T-STATION", "Q7-MATEO", "Q7-DAY", "Q7E-DAY-TWO", "Q7H-FIVE", "Q8-WEEK", "Q8E-THREE", "Q8H-TWO-WEEKS", "Q9-BAGS", "Q9E-BAGS-SMALL", "Q10-ROSA", "Q11-KASSE", "Q11E-KASSE-TWO", "Q12-JUNE", "Q12E-ONE", "Q12H-NOTE", "Q13-CHART", "Q13E-CHART-FOUR", "Q13H-WEEKS", "Q14-BOMBA", "Q15-TYPING", "Q16-AKTE", "Q17-DONE"];
 export const EXPECTED_MISSION_IDS_V12: readonly string[] = [...EXPECTED_MISSION_IDS_V11, "MISSION-FLIP-FLOSSE"];
+export const EXPECTED_MISSION_IDS_V13: readonly string[] = [...EXPECTED_MISSION_IDS_V12, "MISSION-FLIP-FREI"];
 export const EXPECTED_MISSION_STEP_IDS_FLOSSE: readonly string[] = ["D0-TYPING", "D1-BRIEFING", "D2-HAND", "D2-FINGERS", "D2E-COUNT", "D2H-LONGEST", "D3-PADDLE", "D4-RADIO", "D4E-ONE", "D4H-DAYS", "D5-SPOT", "D5-GROW", "D6-TRAINING", "D6-TENS", "D6E-TENS", "D6H-TENS", "D7-LAPS", "D7E-LAPS", "D7H-LAPS", "D8-PLAN", "D9-ROSA", "D10-KASSE", "D10E-KASSE", "D11-BEACH", "D12-DIVE", "D12-MINUTES", "D12E-MINUTE", "D12H-MINUTES", "D13-LOGBOOK", "D13E-SECONDS", "D13H-LONGEST", "D13P-PASSED", "D14-AKTE", "D15-DONE"];
-export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-FLIP-FLOSSE": EXPECTED_MISSION_STEP_IDS_FLOSSE, "MISSION-FLIP-FOOD": EXPECTED_MISSION_STEP_IDS_FLIP, "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
+/** Dec 10 (Santiago Visit 14 «Flips Freilassung», content 13): the chapter 1 finale (two branches after the free choice F8-WAY). */
+export const EXPECTED_MISSION_STEP_IDS_FREI: readonly string[] = ["F0-TYPING", "F1-BRIEFING", "F2-COLD", "F3-FORECAST", "F3E-WARMEST", "F3H-DIFF", "F4-WHY", "F5-PLACE", "F6-BOX", "F6-LOOK", "F6-TOALLA", "F6E-ONE", "F6H-HOURS", "F7-MATEO", "F8-WAY", "F8-BOAT", "F8E-BOAT", "F8H-BOAT", "F8-CART", "F8E-CART", "F8H-CART", "F9-OPEN", "F9-SPOT", "F10-RELEASE-BOAT", "F10-RELEASE-CART", "F11-KM", "F11E-KM", "F11H-KM", "F12-RAPITA", "F12E-RAPITA", "F12H-RAPITA", "F13-HEAR", "F13-GAPS", "F14-AKTE", "F15-DONE"];
+export const EXPECTED_MISSION_STEPS: Readonly<Record<string, readonly string[]>> = { "MISSION-FLIP-FREI": EXPECTED_MISSION_STEP_IDS_FREI, "MISSION-FLIP-FLOSSE": EXPECTED_MISSION_STEP_IDS_FLOSSE, "MISSION-FLIP-FOOD": EXPECTED_MISSION_STEP_IDS_FLIP, "MISSION-TURTLE-FILL": EXPECTED_MISSION_STEP_IDS_FILL, "MISSION-TURTLE-POND": EXPECTED_MISSION_STEP_IDS_TURTLE, "MISSION-SHIP-SUPPLY": EXPECTED_MISSION_STEP_IDS_V5, "MISSION-ISLAND-GARDEN": EXPECTED_MISSION_STEP_IDS_GARDEN, "MISSION-GREENHOUSE-GROW": EXPECTED_MISSION_STEP_IDS_GREENHOUSE, "MISSION-WATER-PIPE": EXPECTED_MISSION_STEP_IDS_WATER_PIPE };
 /** Every known mission step id (closed telemetry vocabulary). */
-export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL, ...EXPECTED_MISSION_STEP_IDS_FLIP, ...EXPECTED_MISSION_STEP_IDS_FLOSSE];
+export const ALL_MISSION_STEP_IDS: readonly string[] = [...EXPECTED_MISSION_STEP_IDS_V5, ...EXPECTED_MISSION_STEP_IDS_GARDEN, ...EXPECTED_MISSION_STEP_IDS_GREENHOUSE, ...EXPECTED_MISSION_STEP_IDS_WATER_PIPE, ...EXPECTED_MISSION_STEP_IDS_TURTLE, ...EXPECTED_MISSION_STEP_IDS_FILL, ...EXPECTED_MISSION_STEP_IDS_FLIP, ...EXPECTED_MISSION_STEP_IDS_FLOSSE, ...EXPECTED_MISSION_STEP_IDS_FREI];
 
 function normalize(value: string): string {
   return value.toLowerCase().normalize("NFC").replace(/[.,!?;:¡¿"'’]/g, " ").replace(/\s+/g, " ").trim();
@@ -691,7 +724,7 @@ export function checkMissions(raw: unknown, problems: string[], contentVersion =
     problems.push("missions: list required from content version 5");
     return;
   }
-  const expectedIds = contentVersion >= 12 ? EXPECTED_MISSION_IDS_V12 : contentVersion >= 11 ? EXPECTED_MISSION_IDS_V11 : contentVersion >= 10 ? EXPECTED_MISSION_IDS_V10 : contentVersion >= 9 ? EXPECTED_MISSION_IDS_V9 : contentVersion >= 8 ? EXPECTED_MISSION_IDS_V8 : contentVersion >= 7 ? EXPECTED_MISSION_IDS_V7 : contentVersion >= 6 ? EXPECTED_MISSION_IDS_V6 : EXPECTED_MISSION_IDS_V5;
+  const expectedIds = contentVersion >= 13 ? EXPECTED_MISSION_IDS_V13 : contentVersion >= 12 ? EXPECTED_MISSION_IDS_V12 : contentVersion >= 11 ? EXPECTED_MISSION_IDS_V11 : contentVersion >= 10 ? EXPECTED_MISSION_IDS_V10 : contentVersion >= 9 ? EXPECTED_MISSION_IDS_V9 : contentVersion >= 8 ? EXPECTED_MISSION_IDS_V8 : contentVersion >= 7 ? EXPECTED_MISSION_IDS_V7 : contentVersion >= 6 ? EXPECTED_MISSION_IDS_V6 : EXPECTED_MISSION_IDS_V5;
   const ids = raw.map((m) => (isRecord(m) && typeof m.id === "string" ? m.id : "?"));
   const missing = expectedIds.filter((id) => !ids.includes(id));
   const extra = ids.filter((id) => !expectedIds.includes(id));
@@ -789,6 +822,40 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
       if (!w || !stepIds.includes(String(w.step)) || !(w.unlessEvidence === "independent" || w.ifEvidence === "independent") || (w.unlessEvidence !== undefined && w.ifEvidence !== undefined)) problems.push(`${sl}: when must name a step and unlessEvidence or ifEvidence "independent"`);
       if (s.required) problems.push(`${sl}: a conditional retrieval step is required only when offered — mark it required: false`);
     }
+    // Dec 10 (Visit 14): a branch step names a free choice (a `consequence` decide) and one of its options.
+    if (s.branch !== undefined) {
+      const b = isRecord(s.branch) ? s.branch : null;
+      const d = b ? steps.find((x) => isRecord(x) && x.id === b.step) : null;
+      const dd = isRecord(d) && isRecord(d.decide) ? d.decide : null;
+      if (!b || !dd || dd.consequence !== true || !Array.isArray(dd.options) || !dd.options.some((o) => isRecord(o) && o.id === b.option)) problems.push(`${sl}: branch must name a free choice (consequence decide) and one of its options`);
+      else {
+        // The choice comes first: it is among the steps this one requires (directly or through earlier steps).
+        const seen = new Set<string>();
+        const before = (id: string): boolean => {
+          if (seen.has(id)) return false;
+          seen.add(id);
+          const x = steps.find((y) => isRecord(y) && y.id === id);
+          const req = isRecord(x) && Array.isArray(x.requires) ? (x.requires as unknown[]).map(String) : [];
+          return req.includes(String(b.step)) || req.some(before);
+        };
+        if (!before(String(s.id))) problems.push(`${sl}: a branch step comes after its choice (requires it)`);
+      }
+    }
+    if (isRecord(s.solve) && s.solve.chart !== undefined) {
+      const c = isRecord(s.solve.chart) ? s.solve.chart : null;
+      if (!c || !Number.isInteger(c.from) || (c.from as number) < 1 || (c.from as number) > 999 || c.times !== 10) problems.push(`${sl}: chart needs a whole number below 1000 and times 10`);
+    }
+    for (const q of Array.isArray(s.questions) ? s.questions : []) {
+      if (!isRecord(q) || q.hear === undefined) continue;
+      const h = isRecord(q.hear) ? q.hear : null;
+      if (!h || !str(h.say) || !str(h.slow) || !str(h.word) || q.kind !== "pick") problems.push(`${sl}: a hearing question is a pick with its say, slow and word`);
+      else if (String(q.prompt).toLowerCase().includes(String(h.word).toLowerCase()) || (Array.isArray(q.options) && q.options.some((o) => String(o).toLowerCase().includes(String(h.word).toLowerCase())))) problems.push(`${sl}: a hearing question never shows its word before the answer`);
+    }
+    if (s.seaMap !== undefined) {
+      const m = isRecord(s.seaMap) ? s.seaMap : null;
+      if (!m || typeof m.kmPerDay !== "number" || m.kmPerDay <= 0 || (m.km === undefined && !isRecord(m.from))) problems.push(`${sl}: seaMap needs km per day and a distance (fixed or from a part)`);
+      else if (isRecord(m.from) && !steps.some((x) => isRecord(x) && x.id === (m.from as Record<string, unknown>).step && isRecord(x.solve) && Array.isArray(x.solve.parts) && x.solve.parts.some((p) => isRecord(p) && p.id === (m.from as Record<string, unknown>).part))) problems.push(`${sl}: seaMap.from names a part of a solve step`);
+    }
     if (s.adaptive !== undefined) {
       const a = isRecord(s.adaptive) ? s.adaptive : null;
       const w = isRecord(s.when) ? s.when : null;
@@ -813,7 +880,9 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
         for (const q of questions) {
           // Dec 7 (Visit 13): the dive logbook marks several dives (`multi`, answer = the right ones in option order, joined by «|»).
           const multiOk = q !== null && isRecord(q) && q.kind === "multi" && Array.isArray(s.dives) && Array.isArray(q.options) && String(q.answer).split("|").every((a) => (q.options as unknown[]).includes(a));
-          if (!isRecord(q) || !str(q.id) || !str(q.prompt) || !str(q.answer) || !str(q.retryHint) || (q.kind !== "pick" && q.kind !== "number" && !multiOk)) {
+          // Dec 10 (Visit 14): a gap word (`spell`, letters only, checked exactly).
+          const spellOk = q !== null && isRecord(q) && q.kind === "spell" && /^\p{L}{1,12}$/u.test(String(q.answer));
+          if (!isRecord(q) || !str(q.id) || !str(q.prompt) || !str(q.answer) || !str(q.retryHint) || (q.kind !== "pick" && q.kind !== "number" && !multiOk && !spellOk)) {
             problems.push(`${sl}: malformed question`);
             continue;
           }
@@ -900,6 +969,13 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
         decides += 1;
         const d = isRecord(s.decide) ? s.decide : null;
         const opts = Array.isArray(d?.options) ? (d!.options as unknown[]) : [];
+        // Dec 10 (Visit 14, BUILD-BRIEF A1): a free choice (`consequence`) in a map mission — every option is allowed and
+        // nothing is scored, so there is no rule to break; each option needs its id and label (its consequence lines are optional).
+        if (d?.consequence === true && m.presentation === "map") {
+          if (!str(d.prompt) || opts.length < 2 || opts.some((o) => !isRecord(o) || !str(o.id) || !str(o.label))) problems.push(`${sl}: a free choice needs a prompt and at least two options with id and label`);
+          if (d.why !== undefined) problems.push(`${sl}: a free choice asks no «Warum?» (nothing is right or wrong)`);
+          break;
+        }
         if (!d || !str(d.prompt) || !str(d.rule) || opts.length < 2) problems.push(`${sl}: decide needs a prompt, the rule and at least two options`);
         const viable = opts.filter((o) => isRecord(o) && o.viable === true);
         if (viable.length < 2 && d?.singleViable !== true) problems.push(`${sl}: a judgment offers at least two viable options (otherwise it is a quiz, use solve)`);

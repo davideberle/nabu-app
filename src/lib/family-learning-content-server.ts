@@ -35,6 +35,7 @@
 // lesson TYPE-CH-COURSE-6. Rollback to the released chapter set is this build with FAMILY_LEARNING_CONTENT_CAP=6 (a started
 // v9 is parked untouched, its mission state, Nokt talks and every record stay readable; removing the cap resumes exactly).
 // The vocabulary inventory is unchanged (v3).
+import contentV13 from "@/data/family-learning/content/santiago-expedition-v13.json";
 import contentV12 from "@/data/family-learning/content/santiago-expedition-v12.json";
 import contentV11 from "@/data/family-learning/content/santiago-expedition-v11.json";
 import contentV10 from "@/data/family-learning/content/santiago-expedition-v10.json";
@@ -97,10 +98,12 @@ export function loadVocabularyInventory(): VocabularyInventory {
 // Rollback: FAMILY_LEARNING_CONTENT_CAP=10 (a started v13 is parked untouched, every record readable; removing the cap resumes it).
 // Content version 12 (Dec 7, quest frame round 2 + Visit 13 «Die Flosse heilt»): version 11 plus the quest map mission `v14`.
 // Rollback: FAMILY_LEARNING_CONTENT_CAP=11 (a started v14 is parked untouched, every record readable; removing the cap resumes it).
-/** The content version this server instance serves (12; 11, 10, 9, 8, 7, 6, 5, 4, 3, 2 or 1 under the rollback cap). */
-export function servedContentVersion(): 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 {
+// Content version 13 (Dec 10, Visit 14 «Flips Freilassung», the chapter 1 finale): version 12 plus the quest map mission `v15`.
+// Rollback: FAMILY_LEARNING_CONTENT_CAP=12 (a started v15 is parked untouched, every record readable; removing the cap resumes it).
+/** The content version this server instance serves (13; 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2 or 1 under the rollback cap). */
+export function servedContentVersion(): 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 {
   const cap = process.env.FAMILY_LEARNING_CONTENT_CAP;
-  return cap === "1" ? 1 : cap === "2" ? 2 : cap === "3" ? 3 : cap === "4" ? 4 : cap === "5" ? 5 : cap === "6" ? 6 : cap === "7" ? 7 : cap === "8" ? 8 : cap === "9" ? 9 : cap === "10" ? 10 : cap === "11" ? 11 : 12;
+  return cap === "1" ? 1 : cap === "2" ? 2 : cap === "3" ? 3 : cap === "4" ? 4 : cap === "5" ? 5 : cap === "6" ? 6 : cap === "7" ? 7 : cap === "8" ? 8 : cap === "9" ? 9 : cap === "10" ? 10 : cap === "11" ? 11 : cap === "12" ? 12 : 13;
 }
 
 export function loadLearningContent(): LearningContent {
@@ -108,7 +111,7 @@ export function loadLearningContent(): LearningContent {
   if (failure) throw failure;
   try {
     const served = servedContentVersion();
-    cached = asLearningContent(served === 1 ? contentV1 : served === 2 ? contentV2 : served === 3 ? contentV3 : served === 4 ? contentV4 : served === 5 ? contentV5 : served === 6 ? contentV6 : served === 7 ? contentV7 : served === 8 ? contentV8 : served === 9 ? contentV9 : served === 10 ? contentV10 : served === 11 ? contentV11 : contentV12);
+    cached = asLearningContent(served === 1 ? contentV1 : served === 2 ? contentV2 : served === 3 ? contentV3 : served === 4 ? contentV4 : served === 5 ? contentV5 : served === 6 ? contentV6 : served === 7 ? contentV7 : served === 8 ? contentV8 : served === 9 ? contentV9 : served === 10 ? contentV10 : served === 11 ? contentV11 : served === 12 ? contentV12 : contentV13);
     return cached;
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));

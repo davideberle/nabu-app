@@ -370,7 +370,7 @@ export type MissionAction =
   | { a: "choose"; step: string; option: string }
   | { a: "produce"; step: string; response: string; modality: "typed" | "word-bank" }
   | { a: "meaning"; step: string; word: string }
-  | { a: "support"; step: string; kind: "play" | "transcript" | "translation" | "word-bank" | "line-translation" | "letters" | "prior-claim" | "bundles"; line?: number }
+  | { a: "support"; step: string; kind: "play" | "transcript" | "translation" | "word-bank" | "line-translation" | "letters" | "prior-claim" | "bundles" | "chart"; line?: number }
   /** Isabel's workshop: the wooden things she says she found at home (her own report, up to the step's count; never verified). */
   | { a: "craft-found"; step: string; items: string[] }
   /** Listening: what the device reported for the last requested play (`child-voice` / `browser` = playback completion event reported; `failed` = none). */
@@ -594,6 +594,12 @@ export function stepStatuses(def: MissionDef, run: MissionRun | null): Record<st
     const step = stepDef(def, id);
     const r = run?.steps[id];
     if (r && r.status !== "active") return (out[id] = r.status);
+    if (step.branch) {
+      // Dec 10 (Visit 14): one branch of a free choice — locked until the choice is made, not needed on the other branch.
+      const ref = resolve(step.branch.step, seen);
+      if (!RESOLVED.includes(ref)) return (out[id] = "locked");
+      if (run?.facts[`${step.branch.step}:choice`]?.value !== step.branch.option) return (out[id] = "not-needed");
+    }
     if (step.when && "diedAt" in step.when) {
       // A death sequence: only on the path where the creature died at that choice.
       const ref = resolve(step.when.diedAt, seen);
@@ -1199,7 +1205,7 @@ function writeAgainstTask(state: MissionState, run: MissionRun, def: MissionDef,
   if (verdict.ok) {
     // The task is met. Spelling comes now: ONE round — at most 3 marked words of one rule (Visit 13 review, Dec 10), or else one
     // reviewed mechanical tip — then one more version, and the step ends either way.
-    const names = [...def.characters.map((c) => c.name.split(" ")).flat(), "Flip", "Santi", "Inselkasse", "Inseltaler", "Krankenakte"];
+    const names = [...def.characters.map((c) => c.name.split(" ")).flat(), "Flip", "Santi", "Inselkasse", "Inseltaler", "Krankenakte", "Ràpita", "Rapita", "Inselbank", "Inselcup"];
     const spelled = env.spell && !t.spellingAsked ? spellingMarks(text, env.spell, names) : null;
     if (spelled && !t.spellingAsked) {
       t.spellingAsked = true;
@@ -1235,7 +1241,10 @@ function writeAgainstTask(state: MissionState, run: MissionRun, def: MissionDef,
   const tries = def.quest?.frame === 2 ? t.rounds.length : t.rounds.filter((x) => !x.verdict.ok).length;
   if (!t.modelAt && tries >= task.modelAfter) {
     // Visit 13 review (Dec 10): the model shows only what is missing (one sentence), never the whole answer to copy.
-    const model = def.quest?.frame === 2 ? modelFor(verdict, task) ?? task.model : task.model;
+    // Dec 10 (Visit 14): the model follows his own choice (beach or boat) when the task names it.
+    const chosen = task.modelBy ? task.modelBy.models[run.facts[`${task.modelBy.step}:choice`]?.value ?? ""] : undefined;
+    const taskNow = chosen ? { ...task, model: chosen } : task;
+    const model = def.quest?.frame === 2 ? modelFor(verdict, taskNow) ?? taskNow.model : taskNow.model;
     t.modelAt = env.nowIso;
     t.modelText = model;
     r.support.push({ kind: "answer-shown", at: env.nowIso, detail: "model-text" });
@@ -1395,6 +1404,9 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       } else if (action.kind === "bundles") {
         // Dec 7 (BUILD-BRIEF A7): he grouped the bundles himself (discover first) — recorded, never help; the questions open now.
         if (!step.solve?.bundles) throw new MissionOpError("invalid", "no bundles on this step");
+      } else if (action.kind === "chart") {
+        // Dec 10 (Visit 14, BUILD-BRIEF A2): he moved every digit one column to the left himself — recorded, never help.
+        if (!step.solve?.chart) throw new MissionOpError("invalid", "no place-value chart on this step");
       } else if (action.kind === "word-bank" && step.produce?.bankAfterAttempt && !r.attempts.some((a) => a.kind === "answer")) {
         throw new MissionOpError("not-allowed", "the word list comes after a first try");
       } else if (action.kind === "word-bank") {
@@ -1457,7 +1469,8 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       const raw = String(action.value ?? "").slice(0, 40);
       const given = checkedAnswer(q, raw);
       const tries = r.attempts.filter((a) => a.questionId === q.id);
-      const correct = given === canonicalAnswer(q);
+      // Dec 10 (Visit 14): a gap question may also take the whole word («Flosse» for «Flo__e»), checked exactly too.
+      const correct = given === canonicalAnswer(q) || (q.kind === "spell" && (q.alsoAccept ?? []).some((x) => x.normalize("NFC").toUpperCase() === given));
       if (prior) {
         qs.prior = correct;
         const attempt: MissionAttempt = { no: r.attempts.length + 1, at: env.nowIso, questionId: `${q.id}:prior`, raw, correct, evidence: correct ? "independent" : "incorrect", support: ["prior-knowledge"], modality: "pick", kind: "answer" };
@@ -1788,6 +1801,7 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
       const { part, pr } = requirePart(step, r, action.part);
       if (pr.status !== "open" || pr.phase === "taught") throw new MissionOpError("not-allowed", pr.phase === "taught" ? "type the answer from the worked solution" : "this question is answered");
       if (step.solve?.bundles && !r.support.some((x) => x.kind === "bundles")) throw new MissionOpError("not-allowed", "group the bundles first");
+      if (step.solve?.chart && !r.support.some((x) => x.kind === "chart")) throw new MissionOpError("not-allowed", "move the digits first");
       // Step 1 (S1-09): a calculation part takes the written calculation; its product is the value, the text is the evidence.
       const value = part.calculation ? parseCalculation(action.value, part.calculation.factors) : parseWhole(action.value);
       const raw = String(action.value ?? "").trim().slice(0, part.calculation ? 24 : 12);
@@ -2444,7 +2458,7 @@ export type MissionActiveView = {
   /** Reading tasks: the text to read (never audio). Listening: the text ONLY after the transcript support was recorded. */
   readText: string | null;
   listen: { language: string; plays: number; completedPlays: number; failures: number; script: string | null; transcriptShown: boolean; translation: string | null; translationShown: boolean; noPictures?: boolean; /** Nov 22 (Visit 7): «Ich weiss es» / «Zeig es mir» and its reviewed lines; `claimed` = she chose «Ich weiss es». */ priorKnowledge?: { know: string; show: string; right: string; wrong: string; order: string; claimed: boolean }; /** Nov 22: the word was said in the intro; answering needs no play. */ optional?: boolean } | null;
-  questions: { id: string; prompt: string; kind: "pick" | "number" | "order" | "multi" | "spell"; options: string[] | null; status: "open" | "correct" | "given"; tries: number; hint: string | null; shownAnswer: string | null; lastWrong: string | null; picture?: string | null; pictures?: Record<string, string> | null; /** Nov 21: the right option once the question is resolved (her answer or the shown one) — never before. */ resolved?: string | null; /** Nov 22 (`order`): the right order once taught or resolved; the first picture Ida shows after a miss. */ order?: string[] | null; firstShown?: string | null; /** Nov 22 (`spell`): the letter tiles, only after the recorded help. */ tiles?: string[] | null; /** Nov 22: her ordering before the explanation (right / not right / not tried). */ prior?: boolean | null }[];
+  questions: { id: string; prompt: string; kind: "pick" | "number" | "order" | "multi" | "spell"; options: string[] | null; status: "open" | "correct" | "given"; tries: number; hint: string | null; shownAnswer: string | null; lastWrong: string | null; picture?: string | null; pictures?: Record<string, string> | null; /** Nov 21: the right option once the question is resolved (her answer or the shown one) — never before. */ resolved?: string | null; /** Nov 22 (`order`): the right order once taught or resolved; the first picture Ida shows after a miss. */ order?: string[] | null; firstShown?: string | null; /** Nov 22 (`spell`): the letter tiles, only after the recorded help. */ tiles?: string[] | null; /** Nov 22: her ordering before the explanation (right / not right / not tried). */ prior?: boolean | null; /** Dec 10: a heard word (written only once resolved). */ hear?: { say: string; slow: string; word: string | null; pair: string | null } }[];
   calc: { prompt: string; fields: { key: string; label: string; correct: boolean | null; last: number | null }[]; clarification: string | null; representation: { text: string; total: number; perGroup: number; unit: string } | null; teach: string | null; tries: number } | null;
   /** Quest frame: the «Warum?» after a reasoning pick or a talk step — the character's lines and his own, in order. */
   reason?: { character: string; prompt: string; open: boolean; status: ReasonState["status"]; turns: { who: "character" | "child"; text: string; via?: "typed" | "voice" }[] } | null;
@@ -2477,6 +2491,10 @@ export type MissionActiveView = {
   diveReveal?: boolean;
   /** Dec 7: pictured words beside a request (word → picture). */
   wordPictures?: Record<string, string> | null;
+  /** Dec 10 (Visit 14): the place-value chart before the questions (done = every digit moved). */
+  chart?: { from: number; times: 10; done: boolean } | null;
+  /** Dec 10 (Visit 14): Flips Karte — km = dots to show (null = none yet: only after he commits); rapita = Ràpita's real route. */
+  seaMap?: SeaMapView | null;
   /** Dec 7: his sentence also goes to the character live (the app still scores). */
   liveRequest?: boolean;
   choice: { prompt: string; options: { id: string; label: string }[]; picked: { id: string; feedback: string; best: boolean }[]; teach: string | null } | null;
@@ -2524,7 +2542,7 @@ export type MissionActiveView = {
   idaFallback?: string;
 };
 
-export type DecideView = { prompt: string; rule: string; options: { id: string; label: string; grid: MissionGrid | null; picture?: string | null; own?: boolean }[]; wrongPicks: number; noktAfterWrong: number | null; picked: { id: string; viable: boolean; feedback: string }[]; chosen: string | null; reflect: string | null; /** Nov 21: the name step (tap a picture, write a name). */ name?: { pick: number; picture: string; max: number } | null; /** Nov 21: a care decision (a wrong pick turns the animal away). */ care?: { picture: string } | null; consequence?: boolean; afterPicture?: string | null };
+export type DecideView = { prompt: string; rule: string; options: { id: string; label: string; grid: MissionGrid | null; picture?: string | null; own?: boolean; facts?: string[] }[]; wrongPicks: number; noktAfterWrong: number | null; picked: { id: string; viable: boolean; feedback: string }[]; chosen: string | null; reflect: string | null; /** Nov 21: the name step (tap a picture, write a name). */ name?: { pick: number; picture: string; max: number } | null; /** Nov 21: a care decision (a wrong pick turns the animal away). */ care?: { picture: string } | null; consequence?: boolean; afterPicture?: string | null };
 
 export type SolvePartView = {
   id: string;
@@ -2656,11 +2674,13 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
     const qs = r.questions[q.id];
     const tries = r.attempts.filter((a) => a.questionId === q.id);
     const last = tries[tries.length - 1];
-    return { id: q.id, prompt: q.prompt, kind: q.kind, options: q.options ? (step.dives ? [...q.options] : questOrder(def, run, step.id, q.id, q.options)) : null, status: qs?.status ?? "open", tries: tries.length, hint: qs?.status === "open" && last && last.correct === false ? q.retryHint : null, shownAnswer: qs?.status === "given" ? q.answer : null, lastWrong: last && last.correct === false ? last.raw : null, ...(q.picture || q.pictures ? { picture: q.picture ?? null, pictures: q.pictures ?? null } : {}), ...((step.book || q.kind === "multi") && qs && qs.status !== "open" ? { resolved: q.answer } : {}),
+    return { id: q.id, prompt: q.prompt, kind: q.kind, options: q.options ? (step.dives ? [...q.options] : questOrder(def, run, step.id, q.id, q.options)) : null, status: qs?.status ?? "open", tries: tries.length, hint: qs?.status === "open" && last && last.correct === false ? q.retryHint : null, shownAnswer: qs?.status === "given" ? q.answer : null, lastWrong: last && last.correct === false ? last.raw : null, ...(q.picture || q.pictures ? { picture: q.picture ?? null, pictures: q.pictures ?? null } : {}), ...((step.book || q.kind === "multi" || (q.kind === "spell" && q.alsoAccept) || q.hear) && qs && qs.status !== "open" ? { resolved: q.answer } : {}),
       // Nov 22 (Isabel Visit 7): the new answer kinds. The right order only once it was taught (the explanation played) or the
       // question is resolved; the first picture after a miss; the letter tiles only after the recorded help; her ordering before.
       ...(q.kind === "order" ? { order: r.plays > 0 || (qs && qs.status !== "open") ? q.answer.split("|") : null, firstShown: qs?.status === "open" && tries.length > 0 ? q.answer.split("|")[0] : null } : {}),
       ...(q.kind === "spell" ? { tiles: has("letters") && q.tiles ? q.tiles : null } : {}),
+      // Dec 10 (Visit 14, BUILD-BRIEF A4): a heard word — its lines to play; the written word only once the question is resolved.
+      ...(q.hear ? { hear: { say: q.hear.say, slow: q.hear.slow, word: qs && qs.status !== "open" ? q.hear.word : null, pair: qs && qs.status !== "open" ? q.hear.pair ?? null : null } } : {}),
       ...(step.priorKnowledge ? { prior: qs?.prior ?? null } : {}) };
   });
   const answers = r.attempts.filter((a) => a.kind === "answer");
@@ -2726,6 +2746,28 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
   };
 }
 
+/** Dec 10 (Visit 14): Flips Karte. `km` = his distance on the map (dots of `kmPerDay`), `extra` = a second line of Flip's dots. */
+export type SeaMapView = { kmPerDay: number; km: number | null; extra: number | null; rapita: boolean };
+
+/** The committed number of a part: his last answer (right or wrong), or the taught value — never before he commits. */
+function committedPart(def: MissionDef, run: MissionRun, stepId: string, partId: string): number | null {
+  const sr = run.steps[stepId];
+  const pr = sr?.parts?.[partId];
+  if (!sr || !pr) return null;
+  if (pr.status === "taught" || pr.status === "unresolved") return def.steps.find((x) => x.id === stepId)?.solve?.parts.find((p) => p.id === partId)?.answer ?? null;
+  const mains = sr.attempts.filter((a) => a.questionId === partId && a.kind === "answer");
+  const v = mains[mains.length - 1]?.values?.[partId];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** Dec 10 (Visit 14, BUILD-BRIEF A3): the living sea map — dots appear only after he commits; the step's `after` once answered. */
+export function seaMapView(def: MissionDef, step: MissionStep, run: MissionRun, r: MissionStepRun): SeaMapView {
+  const m = step.seaMap!;
+  const km = m.km ?? (m.from ? committedPart(def, run, m.from.step, m.from.part) : null);
+  const answered = r.status !== "active" || ((step.questions ?? []).length > 0 && (step.questions ?? []).every((q) => (r.questions[q.id]?.status ?? "open") !== "open"));
+  return { kmPerDay: m.kmPerDay, km, extra: answered && m.after?.km ? m.after.km : null, rapita: answered && !!m.after?.rapita };
+}
+
 /** Quest frame: the view parts of the active step (reason talk, task writing, recast, shuffled options, picture). */
 function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: MissionStepRun): Partial<MissionActiveView> {
   const out: Partial<MissionActiveView> = { factsUpFront: true, questPicture: step.picture ?? null };
@@ -2770,6 +2812,8 @@ function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: Mis
       out.spot = { picture: step.spot.picture, prompt: step.spot.prompt, tries: (sp?.tries ?? []).map((t) => ({ x: t.x, y: t.y, hit: t.hit })), found: !!sp?.found, shown: !!sp?.shown, maxTries: step.spot.maxTries, targets: sp?.found || sp?.shown ? step.spot.targets : null, line: !last ? null : sp?.found ? step.spot.found : step.spot.miss };
     }
     if (step.solve?.bundles) out.bundles = { ...step.solve.bundles, done: r.support.some((x) => x.kind === "bundles") };
+    if (step.solve?.chart) out.chart = { ...step.solve.chart, done: r.support.some((x) => x.kind === "chart") };
+    if (step.seaMap) out.seaMap = seaMapView(def, step, run, r);
     if (step.dives) {
       out.dives = step.dives;
       out.diveMin = step.diveMin ?? null;
@@ -2927,7 +2971,7 @@ function decideView(d: MissionDecide, r: MissionStepRun): DecideView {
   return {
     prompt: d.prompt,
     rule: d.rule ?? "",
-    options: d.options.map((o) => ({ id: o.id, label: o.label, grid: o.grid ?? null, ...(o.picture ? { picture: o.picture } : {}), ...(o.own ? { own: true } : {}) })),
+    options: d.options.map((o) => ({ id: o.id, label: o.label, grid: o.grid ?? null, ...(o.picture ? { picture: o.picture } : {}), ...(o.own ? { own: true } : {}), ...(o.facts ? { facts: o.facts } : {}) })),
     picked: picked.map((o) => ({ id: o.id, viable: o.viable === true || d.consequence === true, feedback: o.feedback ?? "" })),
     chosen: chosen?.id ?? null,
     wrongPicks: d.consequence ? 0 : picked.filter((o) => !o.viable).length,

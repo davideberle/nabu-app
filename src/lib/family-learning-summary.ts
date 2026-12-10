@@ -124,6 +124,7 @@ export function visitOrdinal(state: MissionState, id: VisitId): number | null {
     case "v12": return hasV3Record ? 12 : 11;
     case "v13": return hasV3Record ? 13 : 12;
     case "v14": return hasV3Record ? 14 : 13;
+    case "v15": return hasV3Record ? 15 : 14;
   }
 }
 

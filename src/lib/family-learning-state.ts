@@ -64,7 +64,7 @@ import { liveTutorDeferred } from "./family-learning-deferral.ts";
 import { farewellScreenLines } from "./family-learning-narration.ts";
 import { applyMissionAction, buildMissionView, fillStoryTokens, chosenGrid, chosenOption, madeStep, mapEnding, narratedWorkshopEnding, narratedWorkshopRecap, workshopEnding, workshopRecap, missionDefFor, MissionOpError, newMissionRun, pendingInterest, recordInterest, stepStatuses, storyPicture, visibleWorld, type InterestRecord, type MissionAction, type MissionRun, type MissionView } from "./family-learning-mission.ts";
 import { applyNoktTalk, noktTalkView } from "./family-learning-nokt-talk.ts";
-import { objectiveDone, placeWish } from "./family-learning-quest.ts";
+import { byBranch, objectiveDone, placeWish } from "./family-learning-quest.ts";
 import { characterGender } from "./family-voice-registry.ts";
 import { originWithoutBinding, provenanceOf, receiptOrigin as bindReceipt, type InvalidReceipt, type ReceiptInput, type VerifiedReceipt } from "./family-learning-trust.ts";
 import {
@@ -1001,6 +1001,9 @@ export function nextVisitAvailability(
   // Content v12 (2026-12-07): the second quest `v14` («Die Flosse heilt») follows Visit 12. Under the cap a running v14 is parked.
   const hasV14 = content.visits.some((v) => v.id === "v14");
   if (hasV14 && !finished.includes("v14")) return { visit: "v14", availableAt: null };
+  // Content v13 (2026-12-10): the chapter finale `v15` («Flips Freilassung») follows Visit 13. Under the cap a running v15 is parked.
+  const hasV15 = content.visits.some((v) => v.id === "v15");
+  if (hasV15 && !finished.includes("v15")) return { visit: "v15", availableAt: null };
   return { visit: null, availableAt: null, reason: "all-visits-done" };
 }
 
@@ -3098,7 +3101,7 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
       case "log-transfer": return "Schreib einen neuen kurzen Satz.";
       case "summary": return "Das hast du heute geschafft.";
       case "reflect": return "Wie war es heute?";
-      case "mission": return state.currentVisit === "v14" ? "Quest: Hilf Flip, wieder richtig zu tauchen." : state.currentVisit === "v13" ? "Quest: Finde heraus, was Flip frisst und wie viel." : state.currentVisit === "v12" ? "Geh über die Insel: Füll den Teich für die Schildkröte." : state.currentVisit === "v11" ? "Geh über die Insel: Plan den Teich für die Schildkröte." : state.currentVisit === "v10" ? "Geh über die Insel: Bau die Wasserleitung zum Gewächshaus." : state.currentVisit === "v9" ? "Geh über die Insel: Plan das neue Gewächshaus." : state.currentVisit === "v8" ? "Hilf Rosa, die Setzlinge in den Inselgarten zu bringen." : "Geh über die Insel: Finde heraus, was das Schiff braucht.";
+      case "mission": return state.currentVisit === "v15" ? "Quest: Bring Flip zurück ins Meer." : state.currentVisit === "v14" ? "Quest: Hilf Flip, wieder richtig zu tauchen." : state.currentVisit === "v13" ? "Quest: Finde heraus, was Flip frisst und wie viel." : state.currentVisit === "v12" ? "Geh über die Insel: Füll den Teich für die Schildkröte." : state.currentVisit === "v11" ? "Geh über die Insel: Plan den Teich für die Schildkröte." : state.currentVisit === "v10" ? "Geh über die Insel: Bau die Wasserleitung zum Gewächshaus." : state.currentVisit === "v9" ? "Geh über die Insel: Plan das neue Gewächshaus." : state.currentVisit === "v8" ? "Hilf Rosa, die Setzlinge in den Inselgarten zu bringen." : "Geh über die Insel: Finde heraus, was das Schiff braucht.";
     }
   }
   const availability = nextVisitAvailability(state, content, now);
@@ -3117,6 +3120,7 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
     if (availability.visit === "v12") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v12") ?? 11}): den Teich füllen.`;
     if (availability.visit === "v13") return `Eine neue Quest (Besuch ${visitOrdinal(state, "v13") ?? 12}): Flips Speiseplan.`;
     if (availability.visit === "v14") return `Eine neue Quest (Besuch ${visitOrdinal(state, "v14") ?? 13}): Die Flosse heilt.`;
+    if (availability.visit === "v15") return `Eine neue Quest (Besuch ${visitOrdinal(state, "v15") ?? 14}): Flips Freilassung.`;
     if (availability.visit === "v10") return `Ein neues Kapitel (Besuch ${visitOrdinal(state, "v10") ?? 9}): die Wasserleitung.`;
     return "Zurück zur Basis — ein neuer Besuch wartet.";
   }
@@ -3124,10 +3128,14 @@ function nextStepText(state: MissionState, content: LearningContent, stage: Stag
 }
 
 /** Quest frame: what the debrief conversation needs (the reviewed quest lines, the host's face, the Inselkasse) — no answer keys. */
-function questDebriefView(state: MissionState, content: LearningContent, visit: VisitId): ChildView["questDebrief"] {
+export function questDebriefView(state: MissionState, content: LearningContent, visit: VisitId): ChildView["questDebrief"] {
   const def = missionDefFor(content, visit);
   if (!def?.quest) return null;
-  return { quest: def.quest, characters: def.characters.map((c) => ({ ...c, gender: characterGender(content.contentId, c) })), taler: state.island?.taler ?? def.quest.kasse.start, numbers: questDebriefNumbers(def, state.missions?.[def.id] ?? null, state.island?.taler ?? def.quest.kasse.start) };
+  // Dec 10 (Visit 14): the summary follows his own choice (beach or boat) when the quest has one per branch.
+  const run = state.missions?.[def.id] ?? null;
+  const summary = def.quest.debrief.summaryBy ? byBranch(def.quest.debrief.summaryBy, run ? stepStatuses(def, run) : {})?.summary ?? def.quest.debrief.summary : def.quest.debrief.summary;
+  const quest = summary === def.quest.debrief.summary ? def.quest : { ...def.quest, debrief: { ...def.quest.debrief, summary } };
+  return { quest, characters: def.characters.map((c) => ({ ...c, gender: characterGender(content.contentId, c) })), taler: state.island?.taler ?? def.quest.kasse.start, numbers: questDebriefNumbers(def, run, state.island?.taler ?? def.quest.kasse.start) };
 }
 
 /** His own numbers for the debrief (shown, never spoken): computed by the app from the run, never by the character. */

@@ -140,7 +140,7 @@ describe("V13 #8 wishes: placed by me, shown in the quest log, the roadmap spoke
     const v = questView(withWishes, {}, [], null)!;
     equal(v.wishes.length, 2);
     equal(v.wishes[1].when, "Kapitel 2: der Inselcup, vor dem Bankraub");
-    ok(questLines(withWishes).some((l) => l.text === "Nächstes Mal lassen wir Flip frei. Danach kommt die Inselbank." && l.where === "debrief"));
+    ok(questLines(withWishes as unknown as Parameters<typeof questLines>[0]).some((l) => l.text === "Nächstes Mal lassen wir Flip frei. Danach kommt die Inselbank." && l.where === "debrief"));
     equal(questView(mission, {}, [], null)!.wishes.length, 0, "Visit 13 as released: no wishes, nothing changes");
   });
 });

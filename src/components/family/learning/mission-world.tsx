@@ -48,6 +48,7 @@ import type { WorldMarker } from "./expedition-world";
 import { useStorySpeech } from "./narration";
 import { COMIC_PORTRAITS, QuestPicture } from "./quest-pictures";
 import { ComicPanel, LineStack, StepPictures, useLineSequence, WhatMeans } from "./comic-frame";
+import { FlipsKarte } from "./visit14-tasks";
 import { questTaskPanel } from "@/lib/family-learning-quest";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
 
@@ -945,7 +946,9 @@ function ScenePanel({ child, view, mission, active, busy, act, speech, placeLabe
         {active.title}
       </h2>
       {active.kind !== "typing-block" && !focused ? <Lines lines={active.intro} mission={mission} /> : null}
-      {frame2 ? <StepPictures active={active} /> : mission.quest && active.questPicture ? <div className="flex justify-center" data-testid="quest-scene-picture"><QuestPicture id={active.questPicture} className="h-56 w-full max-w-[420px]" /></div> : null}
+      {frame2 ? <StepPictures active={active} /> : null}
+      {frame2 && active.seaMap ? <FlipsKarte sea={active.seaMap} /> : null}
+      {frame2 ? null : mission.quest && active.questPicture ? <div className="flex justify-center" data-testid="quest-scene-picture"><QuestPicture id={active.questPicture} className="h-56 w-full max-w-[420px]" /></div> : null}
       {custom && storyLike ? custom : null}
       {active.kind === "outcome" && OUTCOME_ART[active.id] ? (
         // eslint-disable-next-line @next/next/no-img-element -- a fixed painted scene, served from /_next/static/media like the portraits

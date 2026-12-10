@@ -35,7 +35,8 @@ import type { NoktPanelTelemetry, NoktTelemetryPurpose, NoktTelemetryState } fro
 import { NoktTalk, type NoktTalkTurnFn } from "./nokt-talk";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
 import { CharacterTalk, ObjectiveToast, QuestCard, QuestComplete, QuestLog, QuestWrite, RecastBubble } from "./quest-frame";
-import { BundleDrag, DiveTest, KasseCount, PictureCard, SpotPhoto } from "./comic-frame";
+import { BundleDrag, DiveTest, KasseCount, PictureCard, SpotPhoto, kasseCoins } from "./comic-frame";
+import { GapTask, HearingTask, PlaceValueChart } from "./visit14-tasks";
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-lg font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
 const primary = { background: "#215c60", color: "white" } as const;
@@ -348,11 +349,24 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
     if (active.kind === "story" && active.spot) return <SpotPhoto active={active} busy={busy} act={act} characters={characters} />;
     if (active.kind === "read" && active.dives) return <DiveTest active={active} busy={busy} act={act} />;
     if (active.kind === "listen") return <ListenTask child={child} active={active} busy={busy} act={act} speech={speech} telemetry={telemetry} characters={characters} focused lang={lang} big />;
-    if (active.kind === "solve" && (active.bundles || active.questPicture === "kasse-17")) {
+    // Dec 10 (Visit 14): the heard words and the missing letters.
+    if (active.kind === "read" && active.questions.some((q) => q.hear)) return <HearingTask active={active} busy={busy} act={act} characters={characters} />;
+    if (active.kind === "read" && active.questions.length && active.questions.every((q) => q.kind === "spell")) return <GapTask active={active} busy={busy} act={act} />;
+    const coins = kasseCoins(active.questPicture);
+    if (active.kind === "decide" && active.decide && coins) {
+      return (
+        <div className="grid gap-4">
+          {active.status === "active" ? <KasseCount coins={coins} /> : null}
+          <DecideTask active={active} busy={busy} act={act} />
+        </div>
+      );
+    }
+    if (active.kind === "solve" && (active.bundles || coins || active.chart)) {
       const b = active.bundles;
+      const chart = active.chart;
       return (
         <div className="grid gap-4" data-testid="map-solve">
-          {active.questPicture === "kasse-17" && active.status === "active" ? <KasseCount coins={17} /> : null}
+          {coins && active.status === "active" ? <KasseCount coins={coins} /> : null}
           {active.solve?.facts.length ? (
             <ul className="flex flex-wrap gap-2" aria-label="Was du weisst" data-testid="scene-facts">
               {active.solve.facts.map((f) => (
@@ -363,7 +377,8 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
             </ul>
           ) : null}
           {b ? <BundleDrag groups={b.groups} per={b.per} unit={b.unit} done={b.done} busy={busy} onDone={() => void act({ a: "support", step: active.id, kind: "bundles" })} /> : null}
-          {!b || b.done ? <SolveTask active={active} busy={busy} act={act} telemetry={telemetry} noktOpen={noktOnTask} focused lang={lang} /> : null}
+          {chart ? <PlaceValueChart from={chart.from} done={chart.done} busy={busy} onDone={() => void act({ a: "support", step: active.id, kind: "chart" })} /> : null}
+          {(!b || b.done) && (!chart || chart.done) ? <SolveTask active={active} busy={busy} act={act} telemetry={telemetry} noktOpen={noktOnTask} focused lang={lang} /> : null}
         </div>
       );
     }
@@ -479,6 +494,7 @@ function DecideTask({ active, busy, act }: { active: MissionActiveView; busy: bo
   const [ownRefused, setOwnRefused] = useState(false);
   const ownOption = d.options.find((o) => o.own) ?? null;
   const pictured = d.options.some((o) => o.picture);
+  const frame2 = active.sceneLanguage !== undefined;
   const sendOwn = async () => {
     if (!ownOption) return;
     const r = await act({ a: "decide", step: active.id, option: ownOption.id, name: own });
@@ -487,8 +503,26 @@ function DecideTask({ active, busy, act }: { active: MissionActiveView; busy: bo
   return (
     <div className="grid gap-4" data-testid="decide-task" data-chosen={d.chosen ?? ""}>
       <p className="text-2xl font-semibold" data-fold="question">{d.prompt}</p>
-      {d.rule ? <p className="rounded-xl px-4 py-2 text-lg" style={{ background: "#eef1e8" }} data-testid="decide-rule">Regel: {d.rule}</p> : null}
-      {pictured ? (
+      {d.rule && !frame2 ? <p className="rounded-xl px-4 py-2 text-lg" style={{ background: "#eef1e8" }} data-testid="decide-rule">Regel: {d.rule}</p> : null}
+      {pictured && frame2 ? (
+        // Dec 10 (Visit 14): big cards — the picture, the name, what is known about it; the choice is his.
+        <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${Math.min(d.options.length, 3)}, minmax(0, 1fr))` }} role="group" aria-label={d.prompt} data-testid="decide-cards">
+          {d.options.map((o) => {
+            const wrong = d.picked.some((p) => p.id === o.id && !p.viable);
+            return (
+              <button key={o.id} type="button" className="grid content-start justify-items-center gap-2 rounded-3xl border-4 bg-white p-4 text-left disabled:cursor-not-allowed" style={{ borderColor: d.chosen === o.id ? "#42864f" : wrong ? "#d9a35b" : "#dce5df", opacity: finished && d.chosen !== o.id ? 0.55 : 1 }} disabled={busy || finished} onClick={() => void act({ a: "decide", step: active.id, option: o.id })} data-testid={`decide-pick-${o.id}`} data-fold="input">
+                {o.picture ? <WorkshopPictureView id={o.picture} className="h-40 w-40" /> : null}
+                <span className="text-2xl font-bold">{o.label}</span>
+                {o.facts?.length ? (
+                  <ul className="grid w-full gap-1" data-testid={`decide-facts-${o.id}`}>
+                    {o.facts.map((f) => <li key={f} className="rounded-xl px-3 py-1 text-lg" style={{ background: "#f6efdf" }}>{f}</li>)}
+                  </ul>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : pictured ? (
         <div className="flex flex-wrap gap-3" role="group" aria-label={d.prompt}>
           {d.options.filter((o) => !o.own).map((o) => (
             <button key={o.id} type="button" className="grid w-40 place-items-center gap-1 rounded-3xl border-4 bg-white p-3 text-xl font-semibold disabled:opacity-50" style={{ borderColor: d.chosen === o.id ? "#42864f" : "#dce5df" }} disabled={busy || finished} onClick={() => void act({ a: "decide", step: active.id, option: o.id })} data-testid={`decide-pick-${o.id}`} data-fold="input">

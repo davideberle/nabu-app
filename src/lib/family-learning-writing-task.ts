@@ -41,6 +41,8 @@ export type WritingTask = {
   modelAfter: number;
   /** The model text shown after `modelAfter` tries (his own version afterwards is recorded «with help»). */
   model: string;
+  /** Dec 10 (Visit 14): the model by his free choice in that decide step (option id → model text); `model` otherwise. */
+  modelBy?: { step: string; models: Record<string, string> };
 };
 
 export type WritingTaskVerdict =

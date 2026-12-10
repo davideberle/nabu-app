@@ -32,6 +32,13 @@ export const COMIC_PANELS: Readonly<Record<string, { width: number; height: numb
   "p06-dive-test": { width: 1774, height: 887, cells: 2 },
   "p07-quest-complete": { width: 1672, height: 941, cells: 1 },
   "p08-cliffhanger": { width: 1672, height: 941, cells: 1 },
+  // Dec 10 — Visit 14 «Flips Freilassung» (prefix v15-: Visit 13's panel ids stay as they are)
+  "v15-p01-briefing": { width: 2172, height: 724, cells: 3 },
+  "v15-p03-box": { width: 1672, height: 941, cells: 1 },
+  "v15-p05-release": { width: 1671, height: 941, cells: 1 },
+  "v15-p05b-release-boat": { width: 1752, height: 897, cells: 1 },
+  "v15-p07-chapter-complete": { width: 1672, height: 941, cells: 1 },
+  "v15-p08-cliffhanger": { width: 1672, height: 941, cells: 1 },
 };
 
 /** Photos with their credit line (Wikimedia Commons; licences in the visit folder's photo-sources.json). */
@@ -42,7 +49,14 @@ export const COMIC_PHOTO_CREDITS: Readonly<Record<string, string>> = {
   "photo-ghost-net": "Foto: Doug Helton, NOAA (gemeinfrei)",
   "photo-loggerhead-diving": "Foto: Sand Dollar Sports, CC BY 4.0",
   "photo-rehab-pool": "Foto: MatthewHoobin, CC BY-SA 4.0",
+  // Dec 10 — Visit 14 (photo-sources.json in the visit folder)
+  "photo-transport-box": "Foto: Petty Officer 2nd Class Robert Simpson, U.S. Coast Guard (gemeinfrei)",
+  "photo-satellite-tag": "Foto: National Institute of Standards and Technology (gemeinfrei)",
+  "photo-lizard-sun": "Foto: Bouke ten Cate, CC BY 4.0",
 };
+
+/** Dec 10 — Visit 14 «Flips Freilassung»: the drawn pictures (quest-pictures.tsx). */
+export const VISIT14_DRAWN = ["thermo-you-flip", "forecast-week", "place-strand", "place-hafen", "place-felsen", "towel", "bucket-water", "fish", "toalla-steady", "why-play", "kasse-16", "way-cart", "way-boat", "pv-383-600"] as const;
 
 /** Every picture a Visit 13-style mission may name (panels, photos and the drawings in quest-pictures.tsx). */
 export const COMIC_PICTURES = [
@@ -50,6 +64,8 @@ export const COMIC_PICTURES = [
   ...Object.keys(COMIC_PHOTO_CREDITS),
   "diagram-hand-flipper", "diagram-flipper-count", "fist-vs-hand", "act-swim", "act-sleep", "act-eat", "pond-4m", "plan-week",
   "zehner-bundles", "stopwatch", "kasse-17", "shelf-guantes", "logbook-dives",
+  // Dec 10 — Visit 14 (drawn in code)
+  ...VISIT14_DRAWN,
 ] as const;
 
 // ---------------------------------------------------------------------------

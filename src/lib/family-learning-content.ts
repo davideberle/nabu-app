@@ -23,7 +23,7 @@
 import type { ChildId } from "./family-assistant-turn.ts";
 import { checkMissions, checkNextInterest, type MissionDef, type NextInterestDef } from "./family-learning-mission-spec.ts";
 
-export type VisitId = "v1" | "v2" | "v3" | "v4" | "v5" | "v6" | "v7" | "v8" | "v9" | "v10" | "v11" | "v12" | "v13" | "v14";
+export type VisitId = "v1" | "v2" | "v3" | "v4" | "v5" | "v6" | "v7" | "v8" | "v9" | "v10" | "v11" | "v12" | "v13" | "v14" | "v15";
 
 export type StageId =
   | "name-base"
@@ -450,7 +450,14 @@ export const EXPECTED_VISIT_IDS_V11: readonly VisitId[] = [...EXPECTED_VISIT_IDS
  */
 export const EXPECTED_VISIT_IDS_V12: readonly VisitId[] = [...EXPECTED_VISIT_IDS_V11, "v14"];
 export const EXPECTED_TYPING_COURSE_IDS_V12: readonly string[] = [...EXPECTED_TYPING_COURSE_IDS_V10, "TYPE-CH-COURSE-10"];
-export const SUPPORTED_CONTENT_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+/**
+ * Content version 13 (Dec 10, 2026, Visit 14 «Flips Freilassung», the chapter 1 finale): version 12 plus map mission v15
+ * (learner-visible "Besuch 14 — Flips Freilassung", chapter «Flip wird gesund», quest 5 of 5) and typing lesson 11 (v, m).
+ * Rollback: FAMILY_LEARNING_CONTENT_CAP=12.
+ */
+export const EXPECTED_VISIT_IDS_V13: readonly VisitId[] = [...EXPECTED_VISIT_IDS_V12, "v15"];
+export const EXPECTED_TYPING_COURSE_IDS_V13: readonly string[] = [...EXPECTED_TYPING_COURSE_IDS_V12, "TYPE-CH-COURSE-11"];
+export const SUPPORTED_CONTENT_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
 export type ContentReconciliation = {
   ok: boolean;
@@ -630,7 +637,7 @@ function checkTypingCourse(course: unknown, problems: string[], contentVersion =
   }
   const lessons = Array.isArray(course.lessons) ? course.lessons : [];
   const lessonIds = idsOf(lessons);
-  sameSet(lessonIds, contentVersion >= 12 ? EXPECTED_TYPING_COURSE_IDS_V12 : contentVersion >= 10 ? EXPECTED_TYPING_COURSE_IDS_V10 : contentVersion >= 9 ? EXPECTED_TYPING_COURSE_IDS_V9 : contentVersion >= 8 ? EXPECTED_TYPING_COURSE_IDS_V8 : contentVersion >= 7 ? EXPECTED_TYPING_COURSE_IDS_V7 : EXPECTED_TYPING_COURSE_IDS_V2, "typing course lessons", problems);
+  sameSet(lessonIds, contentVersion >= 13 ? EXPECTED_TYPING_COURSE_IDS_V13 : contentVersion >= 12 ? EXPECTED_TYPING_COURSE_IDS_V12 : contentVersion >= 10 ? EXPECTED_TYPING_COURSE_IDS_V10 : contentVersion >= 9 ? EXPECTED_TYPING_COURSE_IDS_V9 : contentVersion >= 8 ? EXPECTED_TYPING_COURSE_IDS_V8 : contentVersion >= 7 ? EXPECTED_TYPING_COURSE_IDS_V7 : EXPECTED_TYPING_COURSE_IDS_V2, "typing course lessons", problems);
   let cumulative: string[] = [];
   for (const lesson of lessons) {
     if (!isRecord(lesson)) continue;
@@ -800,7 +807,8 @@ export function reconcileLearningContent(raw: unknown): ContentReconciliation {
   const version = typeof raw.contentVersion === "number" && SUPPORTED_CONTENT_VERSIONS.includes(raw.contentVersion) ? raw.contentVersion : null;
   if (version === null) problems.push(`contentVersion must be one of ${SUPPORTED_CONTENT_VERSIONS.join(", ")}, got ${String(raw.contentVersion)}`);
   if (raw.child !== "santiago") problems.push("content.child must be santiago for this build");
-  const c12 = version === 12;
+  const c13 = version === 13;
+  const c12 = version === 12 || c13;
   const c11 = version === 11 || c12;
   const c10 = version === 10 || c11;
   const c9 = version === 9 || c10;
@@ -814,7 +822,7 @@ export function reconcileLearningContent(raw: unknown): ContentReconciliation {
 
   const visitIds = idsOf(raw.visits);
   counts.visits = visitIds.length;
-  sameSet(visitIds, c12 ? EXPECTED_VISIT_IDS_V12 : c11 ? EXPECTED_VISIT_IDS_V11 : c10 ? EXPECTED_VISIT_IDS_V10 : c9 ? EXPECTED_VISIT_IDS_V9 : c8 ? EXPECTED_VISIT_IDS_V8 : c7 ? EXPECTED_VISIT_IDS_V7 : v6 ? EXPECTED_VISIT_IDS_V6 : v5 ? EXPECTED_VISIT_IDS_V5 : v4 ? EXPECTED_VISIT_IDS_V4 : v3 ? EXPECTED_VISIT_IDS_V3 : v2 ? EXPECTED_VISIT_IDS_V2 : EXPECTED_VISIT_IDS_V1, "visits", problems);
+  sameSet(visitIds, c13 ? EXPECTED_VISIT_IDS_V13 : c12 ? EXPECTED_VISIT_IDS_V12 : c11 ? EXPECTED_VISIT_IDS_V11 : c10 ? EXPECTED_VISIT_IDS_V10 : c9 ? EXPECTED_VISIT_IDS_V9 : c8 ? EXPECTED_VISIT_IDS_V8 : c7 ? EXPECTED_VISIT_IDS_V7 : v6 ? EXPECTED_VISIT_IDS_V6 : v5 ? EXPECTED_VISIT_IDS_V5 : v4 ? EXPECTED_VISIT_IDS_V4 : v3 ? EXPECTED_VISIT_IDS_V3 : v2 ? EXPECTED_VISIT_IDS_V2 : EXPECTED_VISIT_IDS_V1, "visits", problems);
   if (Array.isArray(raw.visits)) {
     for (const [id, expected] of Object.entries(EXPECTED_RETAINED_STAGES)) {
       const visit = raw.visits.find((v) => isRecord(v) && v.id === id);
@@ -858,7 +866,7 @@ export function reconcileLearningContent(raw: unknown): ContentReconciliation {
     if (stages.join(",") !== EXPECTED_V7_STAGES.join(",")) problems.push(`visit v7: stages must be exactly ${EXPECTED_V7_STAGES.join(" → ")}`);
     const intro = isRecord(v7) && isRecord(v7.intro) ? v7.intro : null;
     if (!intro || typeof intro.who !== "string" || typeof intro.make !== "string" || typeof intro.done !== "string") problems.push("visit v7: intro must say who needs help, what is made and what counts as done");
-    checkMissions(raw.missions, problems, c12 ? 12 : c11 ? 11 : c10 ? 10 : c9 ? 9 : c8 ? 8 : c7 ? 7 : v6 ? 6 : 5);
+    checkMissions(raw.missions, problems, c13 ? 13 : c12 ? 12 : c11 ? 11 : c10 ? 10 : c9 ? 9 : c8 ? 8 : c7 ? 7 : v6 ? 6 : 5);
     const missions = Array.isArray(raw.missions) ? raw.missions : [];
     if (!missions.some((m) => isRecord(m) && m.visit === "v7")) problems.push("missions: visit v7 needs its mission");
     if (v6) {
@@ -919,6 +927,13 @@ export function reconcileLearningContent(raw: unknown): ContentReconciliation {
       if (stages14.join(",") !== EXPECTED_V10_STAGES.join(",")) problems.push(`visit v14: stages must be exactly ${EXPECTED_V10_STAGES.join(" → ")}`);
       const quest = missions.find((m) => isRecord(m) && m.visit === "v14");
       if (!quest || !isRecord(quest) || quest.presentation !== "map" || !isRecord(quest.quest) || quest.quest.frame !== 2) problems.push("missions: visit v14 needs its map mission with a frame-2 quest");
+    }
+    if (c13) {
+      const v15 = raw.visits.find((v) => isRecord(v) && v.id === "v15");
+      const stages15 = isRecord(v15) && Array.isArray(v15.stages) ? (v15.stages as unknown[]) : [];
+      if (stages15.join(",") !== EXPECTED_V10_STAGES.join(",")) problems.push(`visit v15: stages must be exactly ${EXPECTED_V10_STAGES.join(" → ")}`);
+      const quest = missions.find((m) => isRecord(m) && m.visit === "v15");
+      if (!quest || !isRecord(quest) || quest.presentation !== "map" || !isRecord(quest.quest) || quest.quest.frame !== 2) problems.push("missions: visit v15 needs its map mission with a frame-2 quest");
     }
     checkNextInterest(isRecord(raw.reflection) ? raw.reflection.nextInterest : null, problems);
   } else {
@@ -1054,7 +1069,7 @@ export function isLanguageSegmentId(value: unknown): value is LanguageSegmentId 
 }
 
 export function isVisitId(value: unknown): value is VisitId {
-  return value === "v1" || value === "v2" || value === "v3" || value === "v4" || value === "v5" || value === "v6" || value === "v7" || value === "v8" || value === "v9" || value === "v10" || value === "v11" || value === "v12" || value === "v13" || value === "v14";
+  return value === "v1" || value === "v2" || value === "v3" || value === "v4" || value === "v5" || value === "v6" || value === "v7" || value === "v8" || value === "v9" || value === "v10" || value === "v11" || value === "v12" || value === "v13" || value === "v14" || value === "v15";
 }
 
 export function isHarborWorkplaceId(value: unknown): value is HarborWorkplaceId {

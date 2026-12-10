@@ -536,7 +536,7 @@ function DivePond({ dives, playing, t, colours }: { dives: readonly { label: str
   );
 }
 
-class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+export class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -745,10 +745,16 @@ export function KasseCount({ coins, ms = 5200 }: { coins: number; ms?: number })
 }
 
 /** The quest's step pictures for frame 2: the picture and, beside it, a real photo (each click enlarges, credit under photos). */
+/** Dec 10: «kasse-N» = the Inselkasse with N coins (counted on screen); null for any other picture. */
+export const kasseCoins = (id: string | null | undefined): number | null => {
+  const m = /^kasse-(\d+)$/.exec(id ?? "");
+  return m ? Number(m[1]) : null;
+};
+
 export function StepPictures({ active }: { active: MissionActiveView }) {
-  const pics = [active.questPicture, active.questPhoto].filter((x): x is string => !!x);
+  const pics = [kasseCoins(active.questPicture) && (active.kind === "solve" || active.kind === "decide") ? null : active.questPicture, active.questPhoto].filter((x): x is string => !!x);
   const ids = useMemo(() => pics, [pics.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!ids.length || active.spot || active.dives || active.bundles || active.questPicture === "kasse-17") return null;
+  if (!ids.length || active.spot || active.dives || active.bundles) return null;
   return (
     <div className={ids.length > 1 ? "grid grid-cols-2 gap-4" : "mx-auto w-full max-w-[640px]"} data-testid="quest-scene-picture">
       {ids.map((id) => (

@@ -40,9 +40,15 @@ export type QuestDef = {
   complete: string;
   /** Dec 7 (frame 2): the comic panel of «Quest abgeschlossen!». */
   completePanel?: string;
+  /** Dec 10 (Visit 14): the panel by his free choice — the first entry whose step he went through (a branch step) wins. */
+  completePanelBy?: { step: string; panel: string }[];
   objectives: QuestObjective[];
   reward: { taler: number; items: string[]; journal: string; world?: string };
-  chapter: { id: string; title: string; quest: number; quests: number; next: QuestRoadmapItem[]; roadmap: QuestRoadmapItem[] };
+  chapter: {
+    id: string; title: string; quest: number; quests: number; next: QuestRoadmapItem[]; roadmap: QuestRoadmapItem[];
+    /** Dec 10 (Visit 14, BUILD-BRIEF A5): the last quest of the chapter — «Kapitel n abgeschlossen!» with its panel and the next chapter (locked, title only). */
+    complete?: { title: string; panel: string; badge: string; next: { chapter: number; title: string } };
+  };
   kasse: { start: number; moments: { step: string; delta: number; label: string }[] };
   /**
    * Visit 13 review (Dec 10): his wishes from earlier debriefs, each placed by me after the visit (in his words, and when it
@@ -53,6 +59,8 @@ export type QuestDef = {
     summary: string;
     /** Visit 13 review (Dec 10): spoken after the new wish is placed — where every open wish stands (next quest, chapter). */
     roadmap?: string;
+    /** Dec 10 (Visit 14): the summary by his free choice — the first entry whose step he went through wins (else `summary`). */
+    summaryBy?: { step: string; summary: string }[];
     tricky: string;
     trickyReply: string;
     next: string;
@@ -122,6 +130,13 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
   const ch = rec(q.chapter) ? q.chapter : null;
   if (!ch || !str(ch.title) || !Number.isInteger(ch.quest) || !Number.isInteger(ch.quests) || (ch.quest as number) < 1 || (ch.quest as number) > (ch.quests as number)) problems.push(`${label}: chapter needs a title and quest n of m`);
   for (const item of [...(Array.isArray(ch?.next) ? ch!.next : []), ...(Array.isArray(ch?.roadmap) ? ch!.roadmap : [])]) if (!rec(item) || !str(item.id) || !str(item.title) || !Array.isArray(item.words) || !item.words.length) problems.push(`${label}: roadmap item needs id, title and words`);
+  const cc = rec(ch?.complete) ? ch!.complete : null;
+  if (ch?.complete !== undefined && (!cc || !str(cc.title) || !str(cc.panel) || !str(cc.badge) || !rec(cc.next) || !str(cc.next.title) || !Number.isInteger(cc.next.chapter) || ch.quest !== ch.quests)) problems.push(`${label}: chapter complete needs title, panel, badge and the next chapter — only on the chapter's last quest`);
+  const branchOk = (list: unknown, key: string) => {
+    if (list === undefined) return;
+    if (!Array.isArray(list) || !list.length || list.some((x) => !rec(x) || !stepIds.has(String(x.step)) || !str(x[key]) || !rec(steps.find((s) => s.id === x.step)?.branch))) problems.push(`${label}: ${key} by choice names branch steps`);
+  };
+  branchOk(q.completePanelBy, "panel");
   const kasse = rec(q.kasse) ? q.kasse : null;
   if (!kasse || !Number.isInteger(kasse.start) || !Array.isArray(kasse.moments)) problems.push(`${label}: kasse needs a start balance and its moments`);
   let balance = kasse && Number.isInteger(kasse.start) ? (kasse.start as number) : 0;
@@ -134,6 +149,7 @@ export function checkQuest(m: Record<string, unknown>, problems: string[]): void
   const place = rec(db?.place) ? db!.place : null;
   if (!db || !str(db.summary) || !str(db.tricky) || !str(db.next) || !str(db.trickyReply) || !place || !["quest", "other", "unsure"].every((k) => str(place[k]))) problems.push(`${label}: debrief needs summary, tricky, next and placement lines (quest, other, unsure)`);
   for (const item of Array.isArray(ch?.roadmap) ? ch!.roadmap : []) if (rec(item) && place && !str(place[String(item.id)])) problems.push(`${label}: debrief has no placement line for ${String(item.id)}`);
+  branchOk(db?.summaryBy, "summary");
   const cl = rec(db?.cliffhanger) ? db!.cliffhanger : null;
   if (!cl || !str(cl.text) || !str(cl.picture) || !str(cl.next)) problems.push(`${label}: the cliffhanger is spoken with a picture`);
   // No skip anywhere: no skip wording in any reviewed line of the quest.
@@ -191,6 +207,10 @@ export type QuestView = {
   changes: string[];
   /** Visit 13 review: his earlier wishes and where each one is in the plan. */
   wishes: { text: string; when: string }[];
+  /** Dec 10 (Visit 14): the chapter's last quest is complete — «Kapitel n abgeschlossen!» (null until then; absent in other quests). */
+  chapterComplete?: { title: string; panel: string; badge: string; next: { chapter: number; title: string }; quests: number } | null;
+  /** Dec 10 (Visit 14): the chapter badge this quest earns (the reward row names it before the end). */
+  chapterBadge?: string;
 };
 
 /**
@@ -212,6 +232,14 @@ export function questTaskPanel(objectives: readonly { id: string; label: string;
   return { groups, loose: open.filter((id) => !owned.has(id)), done, total: objectives.length, goal: first < 0 ? null : first + 1 };
 }
 
+/** Dec 10 (Visit 14): a Kasse moment counts once its step is over — never on the branch he did not take (`not-needed`). */
+const booked = (st: string | undefined) => RESOLVED.has(st ?? "locked") && st !== "not-needed";
+
+/** Dec 10 (Visit 14): the first entry whose step he went through (a branch step resolved, not `not-needed`). */
+export function byBranch<T extends { step: string }>(list: readonly T[] | undefined, status: StatusMap): T | null {
+  return (list ?? []).find((x) => booked(status[x.step])) ?? null;
+}
+
 export function objectiveDone(o: QuestObjective, status: StatusMap): boolean {
   return o.steps.every((s) => RESOLVED.has(status[s] ?? "locked"));
 }
@@ -231,7 +259,7 @@ export function questView(def: MissionLike, status: StatusMap, finishedOrder: st
   const ticked = q.objectives.filter((o) => objectiveDone(o, status)).sort((a, b) => lastIndex(a) - lastIndex(b)).map((o) => o.id);
   const complete = RESOLVED.has(status[q.complete] ?? "locked") && status[q.complete] !== "not-needed";
   const start = kasseStart(q, island);
-  const history = q.kasse.moments.filter((m) => RESOLVED.has(status[m.step] ?? "locked")).map((m) => ({ label: m.label, delta: m.delta }));
+  const history = q.kasse.moments.filter((m) => booked(status[m.step])).map((m) => ({ label: m.label, delta: m.delta }));
   if (complete && q.reward.taler) history.push({ label: `Belohnung: ${q.name}`, delta: q.reward.taler });
   const balance = start + history.reduce((n, h) => n + h.delta, 0);
   const waiting: QuestWaiting[] = [];
@@ -245,7 +273,8 @@ export function questView(def: MissionLike, status: StatusMap, finishedOrder: st
   const worldLabel = q.reward.world ? def.world.find((w) => w.id === q.reward.world)?.label ?? null : null;
   const changes = def.world.filter((w) => RESOLVED.has(status[w.after] ?? "locked")).map((w) => w.label);
   return {
-    ...(q.frame === 2 ? { frame: 2 as const, completePanel: q.completePanel ?? null } : {}),
+    ...(q.frame === 2 ? { frame: 2 as const, completePanel: byBranch(q.completePanelBy, status)?.panel ?? q.completePanel ?? null } : {}),
+    ...(q.chapter.complete ? { chapterComplete: complete ? { ...q.chapter.complete, quests: q.chapter.quests } : null, chapterBadge: q.chapter.complete.badge } : {}),
     id: q.id,
     name: q.name,
     goal: q.goal,
@@ -282,7 +311,7 @@ export function bookQuest(island: IslandState | null | undefined, q: QuestDef, v
   const base: IslandState = island ? { taler: island.taler, ledger: [...island.ledger] } : { taler: q.kasse.start, ledger: [] };
   if (base.ledger.some((e) => e.quest === q.id)) return base;
   if (!island) base.ledger.push({ quest: q.id, visit, label: "Inselkasse eröffnet", delta: 0, at: nowIso });
-  for (const m of q.kasse.moments) if (RESOLVED.has(status[m.step] ?? "locked")) base.ledger.push({ quest: q.id, visit, label: m.label, delta: m.delta, at: nowIso });
+  for (const m of q.kasse.moments) if (booked(status[m.step])) base.ledger.push({ quest: q.id, visit, label: m.label, delta: m.delta, at: nowIso });
   if (q.reward.taler) base.ledger.push({ quest: q.id, visit, label: `Belohnung: ${q.name}`, delta: q.reward.taler, at: nowIso });
   base.taler = base.ledger.reduce((n, e) => n + e.delta, island ? island.taler - island.ledger.reduce((k, e) => k + e.delta, 0) : q.kasse.start);
   return base;
@@ -417,8 +446,9 @@ const UNSURE_RE = /^(ich )?(weiss|weiß) (es )?(noch )?nicht\b|^keine ahnung\b|^
 export function placeWish(text: string, q: QuestDef): WishPlacement {
   const t = norm(text);
   if (!t || UNSURE_RE.test(t)) return { kind: "unsure", id: "unsure", title: q.chapter.next[0]?.title ?? null, line: q.debrief.place.unsure };
-  for (const item of q.chapter.next) if (item.words.some((w) => t.includes(norm(w)))) return { kind: "quest", id: item.id, title: item.title, line: q.debrief.place.quest };
-  for (const item of q.chapter.roadmap) if (item.words.some((w) => t.includes(norm(w)))) return { kind: "chapter", id: item.id, title: item.title, line: q.debrief.place[item.id] ?? q.debrief.place.other };
+  // Dec 10 (Visit 14): matched in his spelling too («Ein Fussbal Tunier» is the cup) — the same tolerance as his reasons.
+  for (const item of q.chapter.next) if (item.words.some((w) => looseIncludes(t, norm(w)))) return { kind: "quest", id: item.id, title: item.title, line: q.debrief.place.quest };
+  for (const item of q.chapter.roadmap) if (item.words.some((w) => looseIncludes(t, norm(w)))) return { kind: "chapter", id: item.id, title: item.title, line: q.debrief.place[item.id] ?? q.debrief.place.other };
   return { kind: "other", id: "other", title: null, line: q.debrief.place.other };
 }
 
@@ -429,7 +459,7 @@ export type DebriefRecord = { tricky: string | null; next: string | null; placem
 // his own words can fill («{fragment}») are left out: they are shown, never spoken.
 // ---------------------------------------------------------------------------
 
-type StepLines = { id: string; kind: string; character: string | null; spot?: { prompt: string; miss: string; found: string }; questions?: { prompt: string }[]; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: { language: string; recast?: RecastSpec } };
+type StepLines = { id: string; kind: string; character: string | null; spot?: { prompt: string; miss: string; found: string }; questions?: { prompt: string; hear?: { say: string; slow: string } }[]; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: { language: string; recast?: RecastSpec } };
 export type QuestLine = { text: string; speaker: string; language: "de" | "en" | "es"; where: string };
 
 function subsets<T>(items: T[]): T[][] {
@@ -460,6 +490,8 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters
     if (q.frame === 2 && s.spot && s.character) for (const t of [s.spot.prompt, s.spot.miss, s.spot.found]) push(t, s.character, "de", `${s.id} spot`);
     const sc = q.frame === 2 && s.character ? m.characters?.find((x) => x.id === s.character) : null;
     if (sc && (sc.language === "es" || sc.language === "en")) for (const qu of s.questions ?? []) push(qu.prompt, s.character!, sc.language, `${s.id} question`);
+    // Dec 10 (Visit 14): a heard word is only spoken (normal and slower), in the step character's voice.
+    if (s.character) for (const qu of s.questions ?? []) if (qu.hear) for (const t of [qu.hear.say, qu.hear.slow]) push(t, s.character, "de", `${s.id} hear`);
     const rc = s.produce?.recast;
     if (rc && s.character) {
       for (const set of subsets(rc.words)) {
@@ -477,6 +509,6 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters
     for (const kind of ["again", "done"] as const) push(characterFallbackLine(language, kind), c.id, language, `character talk fallback (${kind})`);
   }
   const d = q.debrief;
-  for (const t of [d.summary, d.tricky, d.trickyReply, d.next, ...Object.values(d.place), ...(d.roadmap ? [d.roadmap] : []), d.cliffhanger.text]) push(t, q.host, "de", "debrief");
+  for (const t of [d.summary, ...(d.summaryBy ?? []).map((x) => x.summary), d.tricky, d.trickyReply, d.next, ...Object.values(d.place), ...(d.roadmap ? [d.roadmap] : []), d.cliffhanger.text]) push(t, q.host, "de", "debrief");
   return out;
 }

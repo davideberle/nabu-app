@@ -1348,6 +1348,30 @@ function Shape({ id }: { id: WorkshopPicture }) {
     case "kasse-17":
     case "shelf-guantes":
     case "logbook-dives":
+    // Dec 10 — Visit 14 (rasters and drawings in quest-pictures.tsx)
+    case "v15-p01-briefing":
+    case "v15-p03-box":
+    case "v15-p05-release":
+    case "v15-p05b-release-boat":
+    case "v15-p07-chapter-complete":
+    case "v15-p08-cliffhanger":
+    case "photo-transport-box":
+    case "photo-satellite-tag":
+    case "photo-lizard-sun":
+    case "thermo-you-flip":
+    case "forecast-week":
+    case "place-strand":
+    case "place-hafen":
+    case "place-felsen":
+    case "towel":
+    case "bucket-water":
+    case "fish":
+    case "toalla-steady":
+    case "why-play":
+    case "kasse-16":
+    case "way-cart":
+    case "way-boat":
+    case "pv-383-600":
       return <QuestShape id={id} />;
     default: {
       // Exhaustive on purpose: a picture id in WORKSHOP_PICTURES without a drawing no longer compiles. It used to draw nothing.

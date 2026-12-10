@@ -26,6 +26,7 @@ import { useStorySpeech } from "./narration";
 import { characterPortrait } from "./mission-world";
 import { QuestPicture } from "./quest-pictures";
 import { PanelWithLine } from "./comic-frame";
+import { ChapterMoment } from "./visit14-tasks";
 import { COMIC_ART } from "./quest-pictures";
 
 import type { Act } from "./mission-world";
@@ -128,7 +129,7 @@ export function RewardIcons({ quest, compact = false }: { quest: QuestView; comp
     { kind: "taler", label: `${quest.reward.taler} Inseltaler` },
     ...quest.reward.items.map((i) => ({ kind: itemIcon(i) as "basin" | "feeder" | "gift", label: i })),
     { kind: "journal", label: quest.reward.journal },
-    { kind: "star", label: `Kapitel: Quest ${quest.chapter.quest} von ${quest.chapter.quests}` },
+    { kind: "star", label: quest.chapterBadge ? `🏅 ${quest.chapterBadge}` : `Kapitel: Quest ${quest.chapter.quest} von ${quest.chapter.quests}` },
   ];
   return (
     <div className="grid gap-1" data-testid="quest-reward">
@@ -197,6 +198,7 @@ export function QuestLog({ quest, characters }: { quest: QuestView; characters: 
       <Kasse kasse={quest.kasse} />
       <RewardIcons quest={quest} compact />
       <ChapterBar chapter={quest.chapter} />
+      {quest.chapterComplete ? <p className="rounded-2xl px-3 py-2 text-lg font-bold" style={{ background: "#fbf3dc" }} data-testid="quest-log-badge">🏅 {quest.chapterComplete.badge}</p> : null}
       <Wishes wishes={quest.wishes} />
     </section>
   );
@@ -315,11 +317,14 @@ function playFanfare() {
 /** «Quest abgeschlossen!» — then the debrief. */
 export function QuestComplete({ quest, busy, onContinue }: { quest: QuestView; busy: boolean; onContinue: () => void }) {
   const played = useRef(false);
+  // Dec 10 (Visit 14): the chapter's last quest has a second moment — «Kapitel n abgeschlossen!» — before the debrief.
+  const [chapterMoment, setChapterMoment] = useState(false);
   useEffect(() => {
     if (played.current) return;
     played.current = true;
     playFanfare();
   }, []);
+  if (chapterMoment && quest.chapterComplete) return <ChapterMoment quest={quest} done={quest.chapterComplete} busy={busy} onContinue={onContinue} />;
   return (
     <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="quest-complete-title" data-testid="quest-complete">
       <div className={`${card} grid w-full ${quest.completePanel ? "max-w-4xl" : "max-w-xl"} gap-4`} style={{ ...cardStyle, border: "4px solid #e0a020", background: "#fffdf5" }}>
@@ -353,7 +358,7 @@ export function QuestComplete({ quest, busy, onContinue }: { quest: QuestView; b
         </div>
         )}
         {quest.frame === 2 ? null : <ChapterBar chapter={quest.chapter} />}
-        <button type="button" className={btn} style={primary} disabled={busy} onClick={onContinue} data-testid="quest-complete-continue" autoFocus>
+        <button type="button" className={btn} style={primary} disabled={busy} onClick={quest.chapterComplete ? () => { playFanfare(); setChapterMoment(true); } : onContinue} data-testid="quest-complete-continue" autoFocus>
           Weiter
         </button>
       </div>
@@ -582,8 +587,10 @@ export function QuestDebrief({ debrief, busy, transcribe, onFinish }: { debrief:
   const [saving, setSaving] = useState(false);
   const placement = useMemo(() => (next ? placeWish(next.text, q) : null), [next, q]);
   const lines: { who: "host" | "child"; text: string; picture?: string }[] = [{ who: "host", text: q.debrief.summary }, { who: "host", text: q.debrief.tricky }];
-  if (tricky) lines.push({ who: "child", text: tricky.text }, { who: "host", text: q.debrief.trickyReply }, { who: "host", text: q.debrief.next });
-  if (next && placement) lines.push({ who: "child", text: next.text }, { who: "host", text: placement.line }, ...(q.debrief.roadmap && q.debrief.roadmap !== placement.line ? [{ who: "host" as const, text: q.debrief.roadmap }] : []), { who: "host", text: q.debrief.cliffhanger.text, picture: q.debrief.cliffhanger.picture });
+  // Dec 10 (Visit 14): with wishes on the list, the roadmap (where each wish stands) comes before «Was möchtest du sonst noch?».
+  const roadmapFirst = !!q.debrief.roadmap && !!q.wishes?.length;
+  if (tricky) lines.push({ who: "child", text: tricky.text }, { who: "host", text: q.debrief.trickyReply }, ...(roadmapFirst ? [{ who: "host" as const, text: q.debrief.roadmap! }] : []), { who: "host", text: q.debrief.next });
+  if (next && placement) lines.push({ who: "child", text: next.text }, { who: "host", text: placement.line }, ...(!roadmapFirst && q.debrief.roadmap && q.debrief.roadmap !== placement.line ? [{ who: "host" as const, text: q.debrief.roadmap }] : []), { who: "host", text: q.debrief.cliffhanger.text, picture: q.debrief.cliffhanger.picture });
   const hostLines = lines.filter((l) => l.who === "host").map((l) => l.text);
   const toSay = useRef(0);
   useEffect(() => {

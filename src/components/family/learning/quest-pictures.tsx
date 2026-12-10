@@ -29,6 +29,16 @@ import shelfGuantes from "@/assets/family-learning/comic/shelf-guantes.webp";
 import portraitBaumann from "@/assets/family-learning/comic/portrait-baumann.webp";
 import portraitRosa from "@/assets/family-learning/comic/portrait-rosa.webp";
 import portraitMateo from "@/assets/family-learning/comic/portrait-mateo.webp";
+// Dec 10 — Santiago Visit 14 «Flips Freilassung»: text-free panels and three photos.
+import v15P01Briefing from "@/assets/family-learning/comic/v15-p01-briefing.webp";
+import v15P03Box from "@/assets/family-learning/comic/v15-p03-box.webp";
+import v15P05Release from "@/assets/family-learning/comic/v15-p05-release.webp";
+import v15P05bReleaseBoat from "@/assets/family-learning/comic/v15-p05b-release-boat.webp";
+import v15P07ChapterComplete from "@/assets/family-learning/comic/v15-p07-chapter-complete.webp";
+import v15P08Cliffhanger from "@/assets/family-learning/comic/v15-p08-cliffhanger.webp";
+import photoTransportBox from "@/assets/family-learning/comic/photo-transport-box.webp";
+import photoSatelliteTag from "@/assets/family-learning/comic/photo-satellite-tag.webp";
+import photoLizardSun from "@/assets/family-learning/comic/photo-lizard-sun.webp";
 import { COMIC_PHOTO_CREDITS } from "@/lib/family-learning-comic";
 
 export const QUEST_PHOTOS: Record<string, StaticImageData> = {
@@ -44,6 +54,9 @@ export const QUEST_PHOTOS: Record<string, StaticImageData> = {
   "photo-ghost-net": photoGhostNet,
   "photo-loggerhead-diving": photoLoggerheadDiving,
   "photo-rehab-pool": photoRehabPool,
+  "photo-transport-box": photoTransportBox,
+  "photo-satellite-tag": photoSatelliteTag,
+  "photo-lizard-sun": photoLizardSun,
 };
 
 /** Dec 7: pictures shown as rasters without a credit line (the app's own comic art and drawings). */
@@ -59,6 +72,12 @@ export const COMIC_ART: Record<string, StaticImageData> = {
   "diagram-hand-flipper": diagramHandFlipper,
   "diagram-flipper-count": diagramHandFlipper,
   "shelf-guantes": shelfGuantes,
+  "v15-p01-briefing": v15P01Briefing,
+  "v15-p03-box": v15P03Box,
+  "v15-p05-release": v15P05Release,
+  "v15-p05b-release-boat": v15P05bReleaseBoat,
+  "v15-p07-chapter-complete": v15P07ChapterComplete,
+  "v15-p08-cliffhanger": v15P08Cliffhanger,
 };
 
 /** Dec 7: the sidebar portraits cropped from the comic panels (content names them `comic:<id>`; bundled, so the children's
@@ -83,6 +102,9 @@ export const QUEST_DRAWN = [
   "krankenakte", "weight-chart",
   // Dec 7 — Visit 13 (drawn in code)
   "fist-vs-hand", "act-swim", "act-sleep", "act-eat", "pond-4m", "plan-week", "zehner-bundles", "stopwatch", "kasse-17", "logbook-dives",
+  // Dec 10 — Visit 14 (drawn in code; the same list as VISIT14_DRAWN in family-learning-comic.ts)
+  "thermo-you-flip", "forecast-week", "place-strand", "place-hafen", "place-felsen", "towel", "bucket-water", "fish", "toalla-steady",
+  "why-play", "kasse-16", "way-cart", "way-boat", "pv-383-600",
 ] as const;
 
 const SEA = "#7fc4df";
@@ -171,6 +193,23 @@ function Sun({ x, y, r = 7, low = false }: { x: number; y: number; r?: number; l
 
 function Moon({ x, y }: { x: number; y: number }) {
   return <path d={`M ${x} ${y - 7} A 7 7 0 1 0 ${x} ${y + 7} A 5 5 0 1 1 ${x} ${y - 7} Z`} fill="#f3e9b5" />;
+}
+
+/** The Kasse with `n` Taler coins (6 per row). */
+function KasseCoins({ n }: { n: number }) {
+  return <g><rect x={6} y={30} width={68} height={42} rx={5} fill="#9a6a3a" stroke="#5e3d1e" strokeWidth={2} /><rect x={6} y={22} width={68} height={10} rx={3} fill="#b9814a" stroke="#5e3d1e" strokeWidth={2} />{Array.from({ length: n }, (_, i) => <circle key={i} cx={14 + (i % 6) * 10.5} cy={40 + Math.floor(i / 6) * 11} r={4.4} fill="#e6c766" stroke="#a8852e" strokeWidth={1} />)}</g>;
+}
+
+/** A thermometer standing at `level` (0 = empty, 1 = full), red or blue. */
+function Thermo({ x, level, warm }: { x: number; level: number; warm: boolean }) {
+  const top = 12;
+  const bottom = 56;
+  const c = warm ? "#d2553b" : "#3b7fa8";
+  return <g><rect x={x - 4} y={top} width={8} height={bottom - top + 4} rx={4} fill="#fff" stroke="#6d7d86" strokeWidth={1.2} /><rect x={x - 2} y={bottom - (bottom - top) * level} width={4} height={(bottom - top) * level + 2} fill={c} /><circle cx={x} cy={bottom + 6} r={6} fill={c} stroke="#6d7d86" strokeWidth={1.2} /></g>;
+}
+
+function Boat({ x, y }: { x: number; y: number }) {
+  return <g transform={`translate(${x} ${y})`}><path d="M -16 0 L 16 0 L 11 8 L -11 8 Z" fill="#f4f6f7" stroke="#4d585e" strokeWidth={1.2} /><rect x={-6} y={-8} width={10} height={8} rx={1.5} fill="#c0503d" stroke="#7a2f22" /><rect x={-4} y={-6} width={3} height={3} fill="#cfeaf5" /></g>;
 }
 
 /** The quest drawings (80 × 80). Returns null for an id this module does not draw. */
@@ -314,9 +353,77 @@ export function QuestShape({ id }: { id: string }) {
         </g>
       );
     case "kasse-17":
-      return <g><rect x={6} y={30} width={68} height={42} rx={5} fill="#9a6a3a" stroke="#5e3d1e" strokeWidth={2} /><rect x={6} y={22} width={68} height={10} rx={3} fill="#b9814a" stroke="#5e3d1e" strokeWidth={2} />{Array.from({ length: 17 }, (_, i) => <circle key={i} cx={14 + (i % 6) * 10.5} cy={40 + Math.floor(i / 6) * 11} r={4.4} fill="#e6c766" stroke="#a8852e" strokeWidth={1} />)}</g>;
+      return <KasseCoins n={17} />;
     case "logbook-dives":
       return <g><rect x={10} y={6} width={60} height={68} rx={3} fill={PAPER} stroke="#9b8558" />{[0, 1, 2, 3, 4].map((i) => <g key={i}><circle cx={20} cy={20 + i * 12} r={3} fill="#bfe3f0" stroke="#4f8fa8" /><line x1={28} y1={21 + i * 12} x2={62} y2={21 + i * 12} stroke="#c9b28c" /></g>)}</g>;
+    // ---------------------------------------------------------------- Dec 10 — Visit 14 «Flips Freilassung»
+    case "thermo-you-flip":
+      // You: always about 37 degrees (full, red). Flip: as warm as the water (low, blue).
+      return (
+        <g>
+          <rect x={0} y={0} width={40} height={80} fill="#fbe6b8" />
+          <rect x={40} y={0} width={40} height={80} fill="#bfe3f0" />
+          <Thermo x={20} level={0.85} warm />
+          <Thermo x={60} level={0.3} warm={false} />
+          <text x={20} y={9} textAnchor="middle" fontSize={6.5} fontWeight={700} fill={INK}>37 °C</text>
+          <text x={20} y={76} textAnchor="middle" fontSize={6.5} fontWeight={700} fill={INK}>du</text>
+          <Turtle x={60} y={9} s={0.45} />
+          <text x={60} y={76} textAnchor="middle" fontSize={6.5} fontWeight={700} fill={INK}>Flip</text>
+        </g>
+      );
+    case "forecast-week":
+      return (
+        <g>
+          <rect x={3} y={4} width={74} height={72} rx={3} fill={PAPER} stroke="#9b8558" />
+          <text x={40} y={13} textAnchor="middle" fontSize={6} fontWeight={700} fill={INK}>Wasser im Meer</text>
+          {([["Montag", 15], ["Dienstag", 16], ["Mittwoch", 18], ["Donnerstag", 17], ["Freitag", 19]] as const).map(([d, t], i) => (
+            <g key={d}>
+              <rect x={7} y={17 + i * 11.4} width={66} height={9.6} rx={1.5} fill="#ffffff" stroke="#c9b28c" strokeWidth={0.6} />
+              <text x={10} y={23.8 + i * 11.4} fontSize={6} fill={INK}>{d}</text>
+              <text x={70} y={23.8 + i * 11.4} textAnchor="end" fontSize={6} fontWeight={700} fill={INK}>{t} °C</text>
+            </g>
+          ))}
+        </g>
+      );
+    case "place-strand":
+      // A quiet sand beach (where Flip was found): no boats, a few dunes.
+      return <g><rect x={0} y={0} width={80} height={36} fill="#cfeaf5" /><Sun x={64} y={12} /><rect x={0} y={30} width={80} height={18} fill="#5fa8cf" /><path d="M 0 46 Q 20 40 40 46 T 80 46 L 80 80 L 0 80 Z" fill="#ecd59a" /><path d="M 0 48 Q 20 43 40 48 T 80 48" stroke="#ffffff" fill="none" strokeWidth={1.4} /><path d="M 8 66 q 6 -4 12 0 M 52 70 q 6 -4 12 0" stroke="#c9ad6a" fill="none" /><Turtle x={36} y={62} s={0.7} /></g>;
+    case "place-hafen":
+      // A busy harbour: boats and a quay.
+      return <g><rect x={0} y={0} width={80} height={30} fill="#cfeaf5" /><rect x={0} y={30} width={80} height={50} fill="#4f93bd" /><rect x={0} y={24} width={80} height={8} fill="#9aa3a8" stroke="#6d7d86" /><Boat x={18} y={46} /><Boat x={56} y={44} /><Boat x={34} y={66} /><Boat x={66} y={68} /><path d="M 4 40 h 8 M 46 56 h 8 M 20 74 h 8" stroke="#d8f0f8" strokeWidth={1.4} strokeLinecap="round" /></g>;
+    case "place-felsen":
+      // A rocky bay: sharp rocks in the water.
+      return <g><rect x={0} y={0} width={80} height={30} fill="#cfeaf5" /><rect x={0} y={30} width={80} height={50} fill="#4f93bd" /><path d="M 0 30 L 10 10 L 22 26 L 30 6 L 42 30 Z" fill="#8a8178" stroke="#5a524a" /><path d="M 12 62 L 18 44 L 24 62 Z M 40 72 L 47 50 L 54 72 Z M 60 58 L 66 40 L 72 58 Z" fill="#8a8178" stroke="#5a524a" strokeWidth={1.2} /><path d="M 4 70 h 6 M 28 54 h 8 M 58 70 h 8" stroke="#d8f0f8" strokeWidth={1.4} strokeLinecap="round" /></g>;
+    case "towel":
+      return <g><rect x={16} y={20} width={48} height={40} rx={4} fill="#f4f6f7" stroke="#6d7d86" strokeWidth={1.5} />{[28, 36, 44, 52].map((y) => <line key={y} x1={18} y1={y} x2={62} y2={y} stroke="#9fc0dc" strokeWidth={2} />)}<rect x={16} y={20} width={48} height={6} rx={2} fill="#7fb0d6" /></g>;
+    case "bucket-water":
+      return <g><path d="M 22 30 L 58 30 L 52 70 L 28 70 Z" fill="#9aa3a8" stroke="#4d585e" strokeWidth={1.5} /><ellipse cx={40} cy={30} rx={18} ry={5} fill="#5fa8cf" stroke="#4d585e" strokeWidth={1.5} /><path d="M 22 30 Q 40 6 58 30" stroke="#4d585e" fill="none" strokeWidth={1.5} /><path d="M 34 28 q 3 -3 6 0 M 42 31 q 3 -3 6 0" stroke="#d8f0f8" fill="none" /></g>;
+    case "fish":
+      return <g><ellipse cx={36} cy={40} rx={20} ry={11} fill="#9fb8c6" stroke="#4d6878" strokeWidth={1.5} /><path d="M 54 40 L 70 28 L 70 52 Z" fill="#9fb8c6" stroke="#4d6878" strokeWidth={1.5} /><circle cx={24} cy={37} r={2} fill={INK} /><path d="M 32 32 q 4 8 0 16" stroke="#4d6878" fill="none" /></g>;
+    case "toalla-steady":
+      // Flip lies still on the soft towel in the box.
+      return <g><rect x={8} y={30} width={64} height={38} rx={3} fill="#c9985c" stroke="#7a5530" strokeWidth={1.5} /><rect x={12} y={44} width={56} height={18} rx={3} fill="#f4f6f7" stroke="#9fc0dc" strokeWidth={1.2} /><Turtle x={40} y={46} s={1.1} /><path d="M 4 50 h 4 M 72 50 h 4" stroke={INK} strokeWidth={1.2} /><text x={40} y={22} textAnchor="middle" fontSize={7} fontWeight={700} fill="#4f8f3a">ruhig</text></g>;
+    case "why-play":
+      return <g><rect x={0} y={0} width={80} height={80} fill="#fbe6b8" /><circle cx={40} cy={44} r={18} fill="#e8f0f4" stroke="#6d7d86" strokeWidth={1.5} /><path d="M 24 36 Q 40 44 56 36 M 24 52 Q 40 44 56 52" stroke="#c0503d" fill="none" strokeWidth={2} /><path d="M 40 26 v 36" stroke="#3b7fa8" strokeWidth={2} /><path d="M 60 20 l 4 -6 M 66 26 l 6 -2 M 18 22 l -4 -6" stroke="#c9a23a" strokeWidth={2} strokeLinecap="round" /></g>;
+    case "kasse-16":
+      return <KasseCoins n={16} />;
+    case "way-cart":
+      return <g><rect x={0} y={0} width={80} height={80} fill="#ecd59a" /><rect x={12} y={30} width={44} height={22} rx={2} fill="#9a6a3a" stroke="#5e3d1e" strokeWidth={1.5} /><rect x={18} y={24} width={30} height={10} rx={2} fill="#c9985c" stroke="#7a5530" /><circle cx={22} cy={58} r={7} fill="#6b4a2a" stroke="#3b2a18" strokeWidth={1.5} /><circle cx={46} cy={58} r={7} fill="#6b4a2a" stroke="#3b2a18" strokeWidth={1.5} /><path d="M 56 36 L 74 30" stroke="#5e3d1e" strokeWidth={3} strokeLinecap="round" /></g>;
+    case "way-boat":
+      return <g><rect x={0} y={0} width={80} height={40} fill="#cfeaf5" /><rect x={0} y={40} width={80} height={40} fill="#4f93bd" /><g transform="scale(1.6) translate(-15 -12)"><Boat x={40} y={36} /></g><path d="M 8 60 h 10 M 56 66 h 12" stroke="#d8f0f8" strokeWidth={1.6} strokeLinecap="round" /><rect x={58} y={12} width={12} height={16} rx={2} fill="#c0503d" stroke="#7a2f22" /><text x={64} y={23} textAnchor="middle" fontSize={6} fontWeight={700} fill="#fff">L</text></g>;
+    case "pv-383-600":
+      return (
+        <g>
+          <rect x={6} y={10} width={68} height={52} rx={4} fill={PAPER} stroke="#9b8558" />
+          {["H", "Z", "E"].map((h, i) => <text key={h} x={30 + i * 16} y={22} textAnchor="middle" fontSize={7} fill="#7a6a52">{h}</text>)}
+          <line x1={10} y1={26} x2={70} y2={26} stroke="#c9b28c" />
+          <text x={12} y={39} fontSize={6} fill={INK}>Ràpita</text>
+          {["3", "8", "3"].map((d, i) => <text key={`a${i}`} x={30 + i * 16} y={40} textAnchor="middle" fontSize={11} fontWeight={700} fill={i === 0 ? "#b5452f" : INK}>{d}</text>)}
+          <text x={12} y={55} fontSize={6} fill={INK}>Flip</text>
+          {["6", "0", "0"].map((d, i) => <text key={`b${i}`} x={30 + i * 16} y={56} textAnchor="middle" fontSize={11} fontWeight={700} fill={i === 0 ? "#b5452f" : INK}>{d}</text>)}
+          <text x={40} y={72} textAnchor="middle" fontSize={7} fill={INK}>km</text>
+        </g>
+      );
     default:
       return null;
   }
