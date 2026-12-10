@@ -274,22 +274,33 @@ export function createLearningClient(deps: LearningClientDeps = {}): LearningCli
       let receipt: string | null = null;
       let noReply: ReturnType<typeof noReplyCodeOf> | "unreachable" | null = null;
       if (origin && typeof r.bridge?.token === "string" && r.request && r.turnId === turn.turnId) {
-        try {
-          const res = await doFetch(`${origin}${BRIDGE_NOKT_PATH}`, { method: "POST", headers: { Authorization: `Bearer ${r.bridge.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ turnId: turn.turnId, request: r.request }), signal: options.signal, cache: "no-store", credentials: "omit", mode: "cors" });
-          if (res.ok) {
-            const body = (await res.json()) as { reply?: unknown; receipt?: unknown };
-            if (typeof body.reply === "string") reply = body.reply;
-            if (typeof body.receipt === "string") receipt = body.receipt;
-          } else if (res.status === 429 || !("step" in turn)) {
-            // The runtime refused. The task talk (Visit 7 contract) passes on only the used-up day; the content-v7 purposes say
-            // why honestly (busy, provider limit, a request it does not accept …) — a reason for the parent, never authority.
-            const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
-            const code = noReplyCodeOf(res.status, body?.code);
-            if (code === "attempts_exhausted" || !("step" in turn)) noReply = code;
+        // Visit 13 review (Dec 10): a story character gets ONE retry when the runtime is briefly unavailable (5xx, network),
+        // so a passing hiccup doesn't end the scene. Same turn id; a refusal (429, 4xx) is never retried.
+        const tries = !("step" in turn) && turn.purpose === "character" ? 2 : 1;
+        for (let attempt = 1; attempt <= tries; attempt += 1) {
+          noReply = null;
+          let again = false;
+          try {
+            const res = await doFetch(`${origin}${BRIDGE_NOKT_PATH}`, { method: "POST", headers: { Authorization: `Bearer ${r.bridge.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ turnId: turn.turnId, request: r.request }), signal: options.signal, cache: "no-store", credentials: "omit", mode: "cors" });
+            if (res.ok) {
+              const body = (await res.json()) as { reply?: unknown; receipt?: unknown };
+              if (typeof body.reply === "string") reply = body.reply;
+              if (typeof body.receipt === "string") receipt = body.receipt;
+            } else if (res.status === 429 || !("step" in turn)) {
+              // The runtime refused. The task talk (Visit 7 contract) passes on only the used-up day; the content-v7 purposes say
+              // why honestly (busy, provider limit, a request it does not accept …) — a reason for the parent, never authority.
+              const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+              const code = noReplyCodeOf(res.status, body?.code);
+              if (code === "attempts_exhausted" || !("step" in turn)) noReply = code;
+              again = res.status >= 500;
+            }
+          } catch {
+            if (options.signal.aborted) return { ok: false, failure: "cancelled" };
+            if (!("step" in turn)) noReply = "unreachable";
+            again = true;
           }
-        } catch {
-          if (options.signal.aborted) return { ok: false, failure: "cancelled" };
-          if (!("step" in turn)) noReply = "unreachable";
+          if (!again || attempt === tries || options.signal.aborted) break;
+          await new Promise((done) => setTimeout(done, 1500));
         }
       } else if (!("step" in turn)) noReply = "unreachable";
       // Cancelled (closed, navigated, task changed) after dispatch: nothing more is sent; his line stays without a reply.

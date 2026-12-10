@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
       "./node_modules/throttleit/**/*",
       "./node_modules/undici/**/*",
     ],
+    // Visit 13 review (Dec 10): the spelling marks read the Swiss German dictionary at runtime.
+    "/api/family/**": ["./node_modules/dictionary-de-ch/index.aff", "./node_modules/dictionary-de-ch/index.dic"],
   },
   images: {
     // Local-only escape hatch for visual verification. This is a build-time

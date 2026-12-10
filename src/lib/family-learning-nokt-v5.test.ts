@@ -19,7 +19,7 @@ const check = (purpose: NoktTalkPurpose, phase: NoktTalkPhase, transcript: { rol
 describe("prompt v5", () => {
   it("is a new version with the helper rules for tasks and the teacher rules for the sentence", () => {
     // Dec 3 (quest frame): v6 adds the character purpose and drops the look back's «Überspringen» line (no skip in a visit).
-    equal(NOKT_TALK_PROMPT_VERSION, "nokt-talk-de-2026-12-03-v6");
+    equal(NOKT_TALK_PROMPT_VERSION, "nokt-talk-de-2026-12-10-v7");
     const visit = talkSystemPrompt("visit");
     ok(/Helfer, kein Quizmaster/.test(visit));
     ok(/hat deine Antwort KEINE Frage/.test(visit));

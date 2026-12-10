@@ -66,7 +66,8 @@ import type { NoktMode } from "./family-learning-nokt.ts";
 import { buildNoktRequest, checkNoktOutcome, checkNoktReply, NOKT_MAX_CHILD_TURNS, noktEvidence, noktOutcomeClaim, noktPhase, noktSupportFloor, noktTaskContext, parseNoktReplyText, isSentenceText, sameWords, type NoktTurnText } from "./family-learning-nokt-contract.ts";
 import { suggestSpacing } from "./family-learning-writing.ts";
 import { applyReason, bookQuest, questView, recastLine, reasonLabel, shuffled, shuffleSeed, type QuestView, type ReasonSpec, type ReasonState } from "./family-learning-quest.ts";
-import { checkWritingTask, type WritingTaskVerdict } from "./family-learning-writing-task.ts";
+import { checkWritingTask, modelFor, type WritingTaskVerdict } from "./family-learning-writing-task.ts";
+import { SPELLING_RULE_LINES, spellingMarks, type SpellingMark, type SpellingRule, type SpellLookup } from "./family-learning-spelling.ts";
 import { nextInObjective, spotHit, stepLanguage, stepTextPairs, type ComicSpec } from "./family-learning-comic.ts";
 
 // ---------------------------------------------------------------------------
@@ -137,7 +138,7 @@ export type MissionWriteRun = {
    * At most one correction is shown (help, recorded before it is shown). Content v7: `rule` names which reviewed mechanical
    * rule it is (spacing, the capital at the start, the end mark) and `line` its reviewed child-facing text; absent = spacing.
    */
-  correction: { index: number; marked: string; rule?: "spacing" | "capital-start" | "end-mark"; line?: string } | null;
+  correction: { index: number; marked: string; rule?: "spacing" | "capital-start" | "end-mark" | "spelling"; line?: string; marks?: string[] } | null;
   /** Content v7: the mechanical findings of the original (all of them, for the parent; only one is taught). */
   mechanics?: ("spacing" | "capital-start" | "end-mark")[];
   revision: { text: string; at: string; outcome: string } | null;
@@ -146,7 +147,7 @@ export type MissionWriteRun = {
    * Step 1 (S1-05, content with `write.noktFirst`): the app's own mechanical tip, held back while Nokt is expected to react.
    * It becomes `correction` (recorded help) only when Nokt's reaction did not arrive — never both helpers for one sentence.
    */
-  pendingCorrection?: { index: number; marked: string; rule?: "spacing" | "capital-start" | "end-mark"; line?: string } | null;
+  pendingCorrection?: { index: number; marked: string; rule?: "spacing" | "capital-start" | "end-mark" | "spelling"; line?: string; marks?: string[] } | null;
   /** Step 1 (S1-13a): the only finding was the missing end mark — a revision prompt, never «incorrect». */
   endMarkOnly?: boolean;
   /**
@@ -223,7 +224,7 @@ export type MissionStepRun = {
   /** Quest frame (Dec 3): the «Warum?» after a reasoning pick, or a talk step — his lines and the character's reviewed answers. */
   reason?: ReasonState & { lines: string[] };
   /** Quest frame: the writing check against the task — every version, its verdict, when the model was shown, the spelling round. */
-  task?: { rounds: { text: string; at: string; verdict: WritingTaskVerdict; mechanics: WritingMechanic[] }[]; modelAt: string | null; spellingAsked: boolean };
+  task?: { rounds: { text: string; at: string; verdict: WritingTaskVerdict; mechanics: WritingMechanic[] }[]; modelAt: string | null; spellingAsked: boolean; modelText?: string | null; spelling?: { rule: SpellingRule; marks: SpellingMark[]; fixed: number | null } | null };
   /** Quest frame: Rosa's Spanish recast of his German/mixed words (her reviewed line; supplies the Spanish words). */
   recast?: { line: string; de: string; at: string } | null;
   /** Dec 7 (frame 2): his clicks on the photo (in %), whether he found the thing, and whether it was shown after the tries. */
@@ -433,6 +434,8 @@ export type MissionEnv = {
    * routes set. Earlier missions keep their exact behaviour.
    */
   noktEnabled?: boolean;
+  /** Visit 13 review (Dec 10): the server's dictionary lookup for the spelling round after a writing task is met (absent: no spelling marks). */
+  spell?: SpellLookup;
   /** Step 1 (S1-12): per warm-up step, when its skill was last taught in this child's own record (filled by the engine). */
   warmupTaughtAt?: Record<string, string | null>;
 };
@@ -1194,7 +1197,20 @@ function writeAgainstTask(state: MissionState, run: MissionRun, def: MissionDef,
   if (!r.writing) r.writing = { original: text, at: env.nowIso, assessable: true, flags: [], correction: null, revision: null, kept: false };
   else r.writing.revision = { text, at: env.nowIso, outcome: verdict.ok ? "met" : verdict.missing };
   if (verdict.ok) {
-    // The task is met. Spelling comes now: one reviewed tip, one more version — then the step ends either way.
+    // The task is met. Spelling comes now: ONE round — at most 3 marked words of one rule (Visit 13 review, Dec 10), or else one
+    // reviewed mechanical tip — then one more version, and the step ends either way.
+    const names = [...def.characters.map((c) => c.name.split(" ")).flat(), "Flip", "Santi", "Inselkasse", "Inseltaler", "Krankenakte"];
+    const spelled = env.spell && !t.spellingAsked ? spellingMarks(text, env.spell, names) : null;
+    if (spelled && !t.spellingAsked) {
+      t.spellingAsked = true;
+      t.spelling = { rule: spelled.rule, marks: spelled.marks, fixed: null };
+      const line = SPELLING_RULE_LINES[spelled.rule];
+      r.writing.correction = { index: -1, marked: text, rule: "spelling", line, marks: spelled.marks.map((m) => m.word) };
+      r.support.push({ kind: "spelling-correction", at: env.nowIso, detail: spelled.marks.map((m) => `${m.word}→${m.right}`).join(", ") });
+      support(records, env, def, step, "spelling-correction", { rule: spelled.rule, marks: spelled.marks });
+      r.phase = "clarified";
+      return { task: "met", spelling: "spelling", line, marks: spelled.marks.map((m) => m.word) };
+    }
     if (mech.length && !t.spellingAsked) {
       t.spellingAsked = true;
       const rule = mech[0];
@@ -1205,20 +1221,27 @@ function writeAgainstTask(state: MissionState, run: MissionRun, def: MissionDef,
       r.phase = "clarified";
       return { task: "met", spelling: rule, line };
     }
+    if (t.spelling && t.spelling.fixed === null) {
+      const words = new Set((text.normalize("NFC").match(/\p{L}+/gu) ?? []).map((x) => x.toLowerCase()));
+      t.spelling.fixed = t.spelling.marks.filter((m) => words.has(m.right.toLowerCase()) && !words.has(m.word.toLowerCase())).length;
+    }
     r.writing.correction = null;
     run.facts[`${step.id}:writing`] = { value: text, label: withHelp ? "mit Hilfe geschrieben" : "selbst geschrieben", source: withHelp ? "supported" : "answered", at: env.nowIso };
-    finishStep(state, run, def, step, r, "done", withHelp ? "supported" : t.rounds.length === 1 ? "independent" : "supported", env);
+    finishStep(state, run, def, step, r, "done", withHelp ? "supported" : t.rounds.filter((x) => !x.verdict.ok).length === 0 ? "independent" : "supported", env);
     return { task: "met", withHelp };
   }
   r.phase = "clarified";
   // Dec 7 (frame 2, BUILD-BRIEF A10): the model comes after `modelAfter` versions, whatever was missing in them.
   const tries = def.quest?.frame === 2 ? t.rounds.length : t.rounds.filter((x) => !x.verdict.ok).length;
   if (!t.modelAt && tries >= task.modelAfter) {
+    // Visit 13 review (Dec 10): the model shows only what is missing (one sentence), never the whole answer to copy.
+    const model = def.quest?.frame === 2 ? modelFor(verdict, task) ?? task.model : task.model;
     t.modelAt = env.nowIso;
+    t.modelText = model;
     r.support.push({ kind: "answer-shown", at: env.nowIso, detail: "model-text" });
-    support(records, env, def, step, "answer-shown", { model: task.model });
+    support(records, env, def, step, "answer-shown", { model });
     records.exposures.push({ taskId: taskId(def, step), taskVersion: step.version, kind: "answer_revealed", source: "mission-writing-model", at: env.nowIso });
-    return { task: verdict.missing, ask: verdict.ask, model: task.model };
+    return { task: verdict.missing, ask: verdict.ask, model };
   }
   return { task: verdict.missing, part: verdict.part ?? null, ask: verdict.ask };
 }
@@ -2426,7 +2449,7 @@ export type MissionActiveView = {
   /** Quest frame: the «Warum?» after a reasoning pick or a talk step — the character's lines and his own, in order. */
   reason?: { character: string; prompt: string; open: boolean; status: ReasonState["status"]; turns: { who: "character" | "child"; text: string; via?: "typed" | "voice" }[] } | null;
   /** Quest frame: the writing check against the task — what the character asks for now, the model text after the tries. */
-  task?: { sentences: number; ask: string | null; versions: number; model: string | null; spelling: string | null; met: boolean; withHelp: boolean; last: string | null } | null;
+  task?: { sentences: number; ask: string | null; versions: number; model: string | null; spelling: string | null; marks: string[]; met: boolean; withHelp: boolean; last: string | null } | null;
   /** Quest frame: Rosa's Spanish recast of his German/mixed words. */
   recast?: { line: string; de: string } | null;
   /** Quest frame: facts are on the question screen from the start (every number an answer needs is visible). */
@@ -2769,7 +2792,7 @@ function questActive(def: MissionDef, run: MissionRun, step: MissionStep, r: Mis
     const t = r.task;
     const last = t?.rounds[t.rounds.length - 1] ?? null;
     const met = r.status !== "active";
-    out.task = { sentences: step.write.task.sentences, ask: last && !last.verdict.ok ? last.verdict.ask : null, versions: t?.rounds.length ?? 0, model: t?.modelAt ? step.write.task.model : null, spelling: r.status === "active" && last?.verdict.ok ? r.writing?.correction?.line ?? null : null, met, withHelp: met && !!t?.modelAt, last: last?.text ?? null };
+    out.task = { sentences: step.write.task.sentences, ask: last && !last.verdict.ok ? last.verdict.ask : null, versions: t?.rounds.length ?? 0, model: t?.modelAt ? t.modelText ?? step.write.task.model : null, spelling: r.status === "active" && last?.verdict.ok ? r.writing?.correction?.line ?? null : null, marks: r.status === "active" && last?.verdict.ok ? r.writing?.correction?.marks ?? [] : [], met, withHelp: met && !!t?.modelAt, last: last?.text ?? null };
   }
   if (r.recast) out.recast = { line: r.recast.line, de: r.recast.de };
   return out;
@@ -3265,7 +3288,7 @@ export function missionReport(state: MissionState, content: LearningContent, vis
     const c = missionCondition(def, run);
     if (choices.length) whatHappened.push(`Care choices (unscored): ${choices.join("; ")}. ${run.finishedAt ? "Final" : "Current"} condition: food ${c.bauch}/3, warmth ${c.waerme}/3, safety ${c.schutz}/3. Fairy recoveries: ${c.diedAt.length}.`);
   }
-  for (const step of def.steps) if (st[step.id] === "not-needed" && step.when && ("condition" in step.when || "diedAt" in step.when)) continue; else if (st[step.id] === "not-needed") whatHappened.push(`${step.id} ${step.title}: nicht nötig (die erste Bitte war ohne Hilfe richtig).`);
+  for (const step of def.steps) if (st[step.id] === "not-needed" && step.when && ("condition" in step.when || "diedAt" in step.when)) continue; else if (st[step.id] === "not-needed") whatHappened.push(`${step.id} ${step.title}: ${step.when && "ifEvidence" in step.when ? "nicht angeboten (die erste Aufgabe war nicht auf Anhieb richtig)" : "nicht nötig (die erste Bitte war ohne Hilfe richtig)"}.`);
   const typing = run.typing ? typingSummary(run.typing) : null;
   if (run.typing) {
     whatHappened.push(run.typing.unavailable ? `Tippblock: nicht möglich (${run.typing.unavailable}) — offen, keine Gutschrift.` : `Tippblock: ${typing!.attempted}/${typing!.planned} Übungen${typing!.extra ? " + Extra" : ""}; aktive Tippzeit ${typing!.activeSeconds} s, Pausen zwischen Tasten ${typing!.idleSeconds} s, Gesamtzeit inkl. Lesen/Menüs ${typing!.wallSeconds ?? "—"} s; Genauigkeit ${typing!.accuracy === null ? "—" : Math.round(typing!.accuracy * 100) + " %"}; Tempo-Basis ${typing!.paceBasis} (${typing!.paceCps} Zeichen/s); Selbsteinschätzung ${run.typing.comfort === undefined ? "nicht gefragt" : run.typing.comfort ?? "nicht gesagt"}. Genauigkeit des Texts, keine Aussage über Fingertechnik.`);

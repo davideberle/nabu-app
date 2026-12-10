@@ -39,14 +39,14 @@ import { receiptOrigin, provenanceOf, type ReceiptInput, type ReplyOrigin } from
 export const NOKT_TALK_PURPOSES = ["home", "welcome", "visit", "writing", "debrief", "character"] as const;
 export type NoktTalkPurpose = (typeof NOKT_TALK_PURPOSES)[number];
 /** v6 (Dec 3, quest frame): the character purpose; no «Überspringen» line in the look back (no skip anywhere in a visit). */
-export const NOKT_TALK_PROMPT_VERSION = "nokt-talk-de-2026-12-03-v6";
+export const NOKT_TALK_PROMPT_VERSION = "nokt-talk-de-2026-12-10-v7";
 export const NOKT_TALK_INTENTS = ["ask", "respond", "encourage", "correct", "close"] as const;
 export type NoktTalkIntent = (typeof NOKT_TALK_INTENTS)[number];
 
 /** Child lines per session before Nokt must close (never an endless conversation gate). */
 // Nov 18: the writing talk is not capped by a turn count until the sentence is right (or shown and copied); 14 of his lines is
 // the hard technical ceiling (sentence versions and answers together) — then Nokt shows the sentence (if not yet) and closes.
-export const NOKT_TALK_MAX_CHILD_TURNS: Record<NoktTalkPurpose, number> = { home: 8, welcome: 2, visit: 8, writing: 14, debrief: 4, character: 6 };
+export const NOKT_TALK_MAX_CHILD_TURNS: Record<NoktTalkPurpose, number> = { home: 8, welcome: 2, visit: 8, writing: 14, debrief: 4, character: 12 };
 /** Nov 18: the hard ceiling of his lines in one writing talk (the model is never called more often than this + 1 per talk). */
 export const NOKT_WRITING_CEILING = NOKT_TALK_MAX_CHILD_TURNS.writing;
 /** Debrief: how often Nokt may ask the next-interest question before the reviewed buttons alone remain (no endless gate). */
@@ -547,6 +547,8 @@ const PURPOSE_DE: Record<NoktTalkPurpose, string[]> = {
     "Nenn dich nie Nokt, Assistent, KI, Computer, App oder Programm, und sag nie, dass du eine Figur spielst.",
     "Du sagst nie die Antwort und nie den richtigen Grund (auch nicht die Wörter in context.scene.nudges, ausser du stellst damit eine Frage). Du sagst nie, ob seine Antwort richtig ist — das entscheidet die App.",
     "Bleib bei der Szene (context.scene). Wenn er etwas anderes will, bring ihn mit einem Satz freundlich zurück.",
+    "Reagier auf den INHALT, nicht auf die Form: Du kennst das Ziel der Szene (context.scene.task, context.quest.goal). Nennt er etwas, das nicht zum Ziel passt (zum Beispiel Futter, wenn es um den Strand geht), sag in einem Satz, dass das schon erledigt ist oder nicht gebraucht wird, und frag nach dem, was für das Ziel noch fehlt. Hat er den Inhalt schon gesagt, verlang nicht noch einmal dieselbe Satzform.",
+    "Ein Gespräch in einer Szene endet nie, solange die Aufgabe offen ist: sag nie Tschüss oder «bis später», bevor die Szene fertig ist.",
     "phase \"schliessen\": sag freundlich, dass ihr gleich weitermacht (intent close).",
   ],
 };
@@ -940,7 +942,10 @@ export function applyNoktTalk(state: MissionState, action: NoktTalkAction, env: 
       let fallback: CharacterFallbackKind | null = null;
       if (!shown && session.purpose === "character") {
         const guard = characterGuardOf(where);
-        fallback = reason === "no-reply-attempts_exhausted" || dispatch.phase === "schliessen" ? "done" : "again";
+        // Visit 13 review (Dec 10): Rosa said goodbye mid-task when one reply failed at the turn limit. While the scene's step
+        // is still open the character only asks again; the goodbye comes only when the step is finished (or the day is used up).
+        const stepOpen = where.ok && !!where.step && where.run?.steps[where.step.id]?.status === "active";
+        fallback = reason === "no-reply-attempts_exhausted" || (dispatch.phase === "schliessen" && !stepOpen) ? "done" : "again";
         appLine = characterFallbackLine(guard?.language ?? "de", fallback);
       }
       session.turns.push({ turnId: dispatch.turnId, role: "nokt", text: shown ? parsed!.say : action.reply.slice(0, 600), ...(shown ? { intent: parsed!.intent } : {}), origin, shown, ...(reason ? { reason } : {}), ...(appLine ? { appLine } : {}), ...(fallback ? { fallback } : {}), phase: dispatch.phase, provenance: origin === "verified" ? provenanceOf(env.receipt ?? null) : null, at: env.nowIso });

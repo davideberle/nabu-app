@@ -11,6 +11,7 @@
 // it from a verified credential — nothing here reads a request.
 // ---------------------------------------------------------------------------
 
+import { spellLookup } from "./family-learning-spell-server.ts";
 import { homeMapFlag } from "./family-home-map.ts";
 import { noktModeFromEnv } from "./family-learning-nokt.ts";
 import { childStoryVoices } from "./family-voice-registry.ts";
@@ -400,7 +401,7 @@ export async function applyMutation(
 ): Promise<MutationOutcome> {
   await ensureLearningTables(client);
   const settings = await readParentSettings(client, input.child);
-  const env = { content, settings, now, newId: () => randomUUID(), noktEnabled: noktModeFromEnv(process.env) !== "unavailable", ...(options.tutor ? { tutorAvailable: options.tutor.available, ...(options.tutor.origin ? { tutorOrigin: options.tutor.origin } : {}), ...(options.tutor.receipt !== undefined ? { tutorReceipt: options.tutor.receipt } : {}) } : {}) };
+  const env = { content, settings, now, newId: () => randomUUID(), noktEnabled: noktModeFromEnv(process.env) !== "unavailable", spell: spellLookup, ...(options.tutor ? { tutorAvailable: options.tutor.available, ...(options.tutor.origin ? { tutorOrigin: options.tutor.origin } : {}), ...(options.tutor.receipt !== undefined ? { tutorReceipt: options.tutor.receipt } : {}) } : {}) };
   const tx = await beginWrite(client);
   try {
     // R5-1: the generation is read FIRST, inside the write transaction (a deletion is a

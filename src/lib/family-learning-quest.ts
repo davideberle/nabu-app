@@ -17,6 +17,7 @@
 //   - the debrief places his wish against the chapter roadmap (now / next chapter / later), never just repeats it.
 // ---------------------------------------------------------------------------
 
+import { looseIncludes, SPELLING_RULE_LINES } from "./family-learning-spelling.ts";
 import type { MissionLine } from "./family-learning-mission-spec.ts";
 import { briefingRequiresOk, checkComic, checkOneLanguage, type ComicCrop } from "./family-learning-comic.ts";
 
@@ -43,8 +44,15 @@ export type QuestDef = {
   reward: { taler: number; items: string[]; journal: string; world?: string };
   chapter: { id: string; title: string; quest: number; quests: number; next: QuestRoadmapItem[]; roadmap: QuestRoadmapItem[] };
   kasse: { start: number; moments: { step: string; delta: number; label: string }[] };
+  /**
+   * Visit 13 review (Dec 10): his wishes from earlier debriefs, each placed by me after the visit (in his words, and when it
+   * comes). Shown on «Deine Wünsche» in the quest log, so he always sees where his ideas are in the plan.
+   */
+  wishes?: { text: string; when: string }[];
   debrief: {
     summary: string;
+    /** Visit 13 review (Dec 10): spoken after the new wish is placed — where every open wish stands (next quest, chapter). */
+    roadmap?: string;
     tricky: string;
     trickyReply: string;
     next: string;
@@ -181,6 +189,8 @@ export type QuestView = {
   complete: boolean;
   /** What changed on the island in this quest (world labels already shown). */
   changes: string[];
+  /** Visit 13 review: his earlier wishes and where each one is in the plan. */
+  wishes: { text: string; when: string }[];
 };
 
 /**
@@ -250,6 +260,7 @@ export function questView(def: MissionLike, status: StatusMap, finishedOrder: st
     waiting,
     complete,
     changes,
+    wishes: (q.wishes ?? []).map((w) => ({ text: w.text, when: w.when })),
   };
 }
 
@@ -317,13 +328,15 @@ export const shuffleSeed = (visitStartedAt: string, step: string, question = "")
 const norm = (s: string) => s.toLowerCase().normalize("NFC").replace(/ß/g, "ss").replace(/\s+/g, " ").trim();
 const STUCK_RE = /^(ich )?(weiss|weiß) (es )?(nicht|net)\b|^keine ahnung|^k\.?a\.?$|^(einfach|so|darum|weil halt|halt)\.?$|^(hm+|äh+|mmh)\.?$|^(ja|nein|ok|okay)\.?$/i;
 
-/** Does his line give a real reason (one of the reviewed reason words, and not «weiss nicht» / «einfach so»)? */
+/**
+ * Does his line give a real reason (one of the reviewed reason words, and not «weiss nicht» / «einfach so»)? Visit 13 review
+ * (Dec 10): matched in his spelling too — «Die Flosse schibt das Wasser zurük» gives «schieb»; a misspelling never makes a
+ * reason wrong.
+ */
 export function reasonGiven(text: string, spec: Pick<ReasonSpec, "reasons">): boolean {
   const t = norm(text);
-  if (!t || STUCK_RE.test(t) || t.split(" ").filter(Boolean).length < 2 && !spec.reasons.some((r) => t === norm(r))) {
-    if (!spec.reasons.some((r) => t.includes(norm(r))) || STUCK_RE.test(t)) return false;
-  }
-  return spec.reasons.some((r) => t.includes(norm(r)));
+  if (!t || STUCK_RE.test(t)) return false;
+  return spec.reasons.some((r) => looseIncludes(t, norm(r)));
 }
 
 export type ReasonTurn = { text: string; via: "typed" | "voice"; at: string; given: boolean };
@@ -332,7 +345,9 @@ export type ReasonState = { pick?: string; tries: ReasonTurn[]; status: "open" |
 /** One reason line: the next state and the character's reviewed line (a nudge, the acceptance, or the line without a reason). */
 export function applyReason(state: ReasonState, spec: ReasonSpec, text: string, via: "typed" | "voice", at: string): { state: ReasonState; line: string; finished: boolean } {
   if (state.status !== "open") return { state, line: state.status === "given" ? spec.accepted : spec.without, finished: true };
-  const given = reasonGiven(text, spec);
+  // Visit 13 review (Dec 10): his answers build on each other — an answer to a nudge («Mit der offenen Hand») is part of his
+  // reason, so the reason is judged over everything he said in this talk, not only the last line.
+  const given = reasonGiven(text, spec) || (state.tries.length > 0 && !STUCK_RE.test(norm(text)) && reasonGiven([...state.tries.map((x) => x.text), text].join(" "), spec));
   const tries = [...state.tries, { text: text.slice(0, 300), via, at, given }];
   if (given) return { state: { ...state, tries, status: "given" }, line: spec.accepted, finished: true };
   if (tries.length >= spec.maxTries) return { state: { ...state, tries, status: "without" }, line: spec.without, finished: true };
@@ -438,6 +453,8 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters
     if (task && s.character) {
       for (let have = 1; have < task.sentences; have += 1) push(task.askMoreSentences.replace("{n}", String(task.sentences)).replace("{have}", String(have)), s.character, "de", `${s.id} task`);
       for (const p of task.parts) push(p.ask, s.character, "de", `${s.id} task`);
+      // Visit 13 review (Dec 10): the one spelling rule after the task is met, in the character's voice.
+      if (q.frame === 2) for (const line of Object.values(SPELLING_RULE_LINES)) push(line, s.character, "de", `${s.id} spelling`);
     }
     // Dec 7 (frame 2): the spot-the-thing lines and the questions a foreign character asks are spoken in its voice too.
     if (q.frame === 2 && s.spot && s.character) for (const t of [s.spot.prompt, s.spot.miss, s.spot.found]) push(t, s.character, "de", `${s.id} spot`);
@@ -460,6 +477,6 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters
     for (const kind of ["again", "done"] as const) push(characterFallbackLine(language, kind), c.id, language, `character talk fallback (${kind})`);
   }
   const d = q.debrief;
-  for (const t of [d.summary, d.tricky, d.trickyReply, d.next, ...Object.values(d.place), d.cliffhanger.text]) push(t, q.host, "de", "debrief");
+  for (const t of [d.summary, d.tricky, d.trickyReply, d.next, ...Object.values(d.place), ...(d.roadmap ? [d.roadmap] : []), d.cliffhanger.text]) push(t, q.host, "de", "debrief");
   return out;
 }

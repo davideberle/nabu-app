@@ -2,7 +2,7 @@
 // Dec 7 (quest frame 2): seeds an ISOLATED local learning database for the Visit 13 «Die Flosse heilt» render checks. A FICTIONAL
 // Santiago (Visits 1–12 finished, typing lesson 9 done, keyboard confirmed, turtle «Flip», Inselkasse 17) is played up to the named
 // point by the real engine (src/lib/family-learning-visit13-walk.ts); nothing is copied from a real record, nothing leaves /tmp.
-//   node scripts/visit13-seed.mjs --dir /tmp/<db-dir> --point typing|briefing|card|fingers|tick|radio|spot|tens|laps|rosa|kasse|beach|dive|passed|write|complete|debrief
+//   node scripts/visit13-seed.mjs --dir /tmp/<db-dir> --point typing|briefing|card|fingers|tick|radio|spot|tens|laps|rosa|kasse|beach|dive|passed|write|spelling|complete|debrief
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@libsql/client";
@@ -31,7 +31,7 @@ const at = (until, mode = "right") => {
   if (v.position !== place) s = m(s, { a: "arrive", place });
   return m(s, { a: "open", step: until });
 };
-const POINTS = { typing: () => m(startedSantiago13(env), { a: "open", step: "D0-TYPING" }), briefing: () => at("D1-BRIEFING"), card: () => walkVisit13("right", env, { until: "D2-HAND" }).state, fingers: () => at("D2-FINGERS"), tick: () => at("D3-PADDLE"), radio: () => at("D4-RADIO"), spot: () => at("D5-SPOT"), tens: () => at("D6-TENS"), laps: () => at("D7-LAPS"), rosa: () => at("D9-ROSA"), kasse: () => at("D10-KASSE"), beach: () => at("D11-BEACH"), dive: () => at("D13-LOGBOOK"), passed: () => at("D13P-PASSED"), write: () => at("D14-AKTE"), complete: () => walkVisit13("mixed", env, { finish: false }).state, debrief: () => walkVisit13("mixed", env).state };
+const POINTS = { typing: () => m(startedSantiago13(env), { a: "open", step: "D0-TYPING" }), briefing: () => at("D1-BRIEFING"), card: () => walkVisit13("right", env, { until: "D2-HAND" }).state, fingers: () => at("D2-FINGERS"), tick: () => at("D3-PADDLE"), radio: () => at("D4-RADIO"), spot: () => at("D5-SPOT"), tens: () => at("D6-TENS"), laps: () => at("D7-LAPS"), rosa: () => at("D9-ROSA"), kasse: () => at("D10-KASSE"), beach: () => at("D11-BEACH"), dive: () => at("D13-LOGBOOK"), passed: () => at("D13P-PASSED"), write: () => at("D14-AKTE"), spelling: () => at("D14-AKTE"), complete: () => walkVisit13("mixed", env, { finish: false }).state, debrief: () => walkVisit13("mixed", env).state };
 if (!POINTS[point]) throw new Error(`--point ${Object.keys(POINTS).join("|")}`);
 const s = POINTS[point]();
 const c = createClient({ url: `file:${dir}/nabu.db` });

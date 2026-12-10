@@ -175,7 +175,7 @@ describe("A1 quest frame: briefing → card → log → ticks → «Quest abgesc
 describe("A2 character conversations: one engine, never named; Rosa in Spanish; the app owns facts", () => {
   it("purpose «character» exists with its own short cap; its prompt says: be the character, never name the engine, never give the answer", () => {
     ok((NOKT_TALK_PURPOSES as readonly string[]).includes("character"));
-    equal(NOKT_TALK_MAX_CHILD_TURNS.character, 6);
+    equal(NOKT_TALK_MAX_CHILD_TURNS.character, 12, "Visit 13 review (Dec 10): room for a real exchange; a scene never closes while its task is open");
     const p = talkSystemPrompt("character");
     ok(/Spanisch|español/i.test(p), "own language");
     ok(/nie.*(Nokt|Namen|nennen)|never/i.test(p), "never names the engine");
@@ -302,17 +302,17 @@ describe("A4 no skip anywhere in a visit (parent-side controls stay)", () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------
 describe("A5 writing is checked against the task first: sentences, full sentences, every part — then spelling", () => {
-  it("the order: one sentence → asks for the second; a fragment → asks for a full sentence; a missing part → asks for it", () => {
+  it("the order (Visit 13 review, Dec 10): a missing part first → then the second sentence → then a clear fragment", () => {
     const t = task();
-    const one = checkWritingTask("Flip frisst Krebse.", t);
-    equal(one.ok, false);
-    if (!one.ok) { equal(one.missing, "sentences"); equal(one.ask, "Die Aufgabe will 2 Sätze. Du hast 1 geschrieben. Schreib noch einen Satz dazu."); }
-    const frag = checkWritingTask("Flip frisst Krebse. Mit einer Pumpe.", t);
-    ok(!frag.ok && frag.missing === "full-sentence" && /«Mit einer Pumpe»/.test(frag.ask));
     const part = checkWritingTask("Flip frisst Krebse. Er ist im Teich.", t);
     ok(!part.ok && part.missing === "part" && part.part === "howMuch");
     const what = checkWritingTask("Flip bekommt 80 g am Tag. Er ist im Teich.", t);
     ok(!what.ok && what.missing === "part" && what.part === "what");
+    const one = checkWritingTask("Flip frisst jeden Tag 80 g Krebse.", t);
+    equal(one.ok, false);
+    if (!one.ok) { equal(one.missing, "sentences"); equal(one.ask, "Die Aufgabe will 2 Sätze. Du hast 1 geschrieben. Schreib noch einen Satz dazu."); }
+    const frag = checkWritingTask("Flip frisst Krebse. Mit 80 g.", t);
+    ok(!frag.ok && frag.missing === "full-sentence" && /«Mit 80 g»/.test(frag.ask), JSON.stringify(frag));
     equal(checkWritingTask("Flip frisst Krebse. Er bekommt jeden Tag 80 Gramm.", t).ok, true);
     equal(checkWritingTask("Mit einer Pumpe.", t).ok, false, "Visit 11's accepted entry no longer passes");
   });
@@ -334,7 +334,7 @@ describe("A5 writing is checked against the task first: sentences, full sentence
     equal(run.steps["Q16-AKTE"].status, "done");
     ok(run.steps["Q16-AKTE"].task!.modelAt, "the model was shown");
     const results = wrong.log.filter((l) => l.step === "Q16-AKTE" && l.action === "write").map((l) => (l.result as { task: string }).task);
-    deepEqual(results, ["sentences", "full-sentence", "part", "met"]);
+    deepEqual(results, ["part", "part", "part", "met"], "Visit 13 review: the walk's wrong versions all miss content, which is now asked first");
   });
 });
 

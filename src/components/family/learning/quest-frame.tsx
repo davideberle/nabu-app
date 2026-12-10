@@ -197,7 +197,26 @@ export function QuestLog({ quest, characters }: { quest: QuestView; characters: 
       <Kasse kasse={quest.kasse} />
       <RewardIcons quest={quest} compact />
       <ChapterBar chapter={quest.chapter} />
+      <Wishes wishes={quest.wishes} />
     </section>
+  );
+}
+
+/** Visit 13 review (Dec 10): «Deine Wünsche» — every idea he had, in his words, and when it comes. */
+function Wishes({ wishes }: { wishes: { text: string; when: string }[] }) {
+  if (!wishes?.length) return null;
+  return (
+    <div data-testid="quest-wishes">
+      <p className="text-sm font-semibold">Deine Wünsche</p>
+      <ul className="grid gap-1">
+        {wishes.map((w) => (
+          <li key={w.text} className="rounded-xl bg-white px-3 py-2 text-base" style={{ border: "1px solid #e3e0d6" }}>
+            <span className="font-semibold">«{w.text}»</span>
+            <span className="block" style={{ color: "#5b6b3a" }}>{w.when}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -458,6 +477,12 @@ export function RecastBubble({ active, characters, onSpeaking }: { active: Missi
   );
 }
 
+/** His text split into parts, the marked words flagged (whole words only). */
+function markWords(text: string, marks: readonly string[]): { text: string; marked: boolean }[] {
+  const set = new Set(marks.map((m) => m.toLowerCase()));
+  return text.split(/(\p{L}+)/u).filter((p) => p !== "").map((p) => ({ text: p, marked: set.has(p.toLowerCase()) }));
+}
+
 /** The writing check against the task: the character asks for exactly what is missing; after the tries the model appears. */
 export function QuestWrite({ active, characters, busy, act, onSpeaking }: { active: MissionActiveView; characters: Character[]; busy: boolean; act: Act; onSpeaking: (s: boolean) => void }) {
   const w = active.write!;
@@ -498,11 +523,16 @@ export function QuestWrite({ active, characters, busy, act, onSpeaking }: { acti
           </div>
         </div>
       ) : null}
+      {t.marks.length && t.last ? (
+        <p className="rounded-2xl bg-white px-4 py-3 text-xl leading-relaxed" style={{ border: "1px solid #e3e0d6" }} data-testid="write-spelling-marks" data-marks={t.marks.join("|")}>
+          {markWords(t.last, t.marks).map((part, i) => (part.marked ? <mark key={i} style={{ background: "#ffe08a", borderRadius: 4, padding: "0 2px" }}>{part.text}</mark> : <span key={i}>{part.text}</span>))}
+        </p>
+      ) : null}
       {t.model ? (
         <div className="rounded-2xl px-4 py-3" style={{ background: "#edf4e6" }} data-testid="write-task-model">
-          <p className="text-base font-semibold">So könnte es aussehen:</p>
+          <p className="text-base font-semibold">Zum Beispiel so:</p>
           <p className="text-xl">«{t.model}»</p>
-          <p className="text-base">Schreib es jetzt mit deinen eigenen Worten.</p>
+          <p className="text-base">Schreib es mit deinen eigenen Worten zu deinem Text dazu.</p>
         </div>
       ) : null}
       <textarea {...NO_TYPING_HELP} id="quest-write-input" value={text} onChange={(e) => setText(e.target.value.slice(0, 400))} rows={3} placeholder={w.placeholder ?? undefined} className="w-full rounded-xl border-2 px-3 py-2 text-xl" style={{ borderColor: "#8ba8a4" }} data-testid="write-input" data-fold="input" />
@@ -553,7 +583,7 @@ export function QuestDebrief({ debrief, busy, transcribe, onFinish }: { debrief:
   const placement = useMemo(() => (next ? placeWish(next.text, q) : null), [next, q]);
   const lines: { who: "host" | "child"; text: string; picture?: string }[] = [{ who: "host", text: q.debrief.summary }, { who: "host", text: q.debrief.tricky }];
   if (tricky) lines.push({ who: "child", text: tricky.text }, { who: "host", text: q.debrief.trickyReply }, { who: "host", text: q.debrief.next });
-  if (next && placement) lines.push({ who: "child", text: next.text }, { who: "host", text: placement.line }, { who: "host", text: q.debrief.cliffhanger.text, picture: q.debrief.cliffhanger.picture });
+  if (next && placement) lines.push({ who: "child", text: next.text }, { who: "host", text: placement.line }, ...(q.debrief.roadmap && q.debrief.roadmap !== placement.line ? [{ who: "host" as const, text: q.debrief.roadmap }] : []), { who: "host", text: q.debrief.cliffhanger.text, picture: q.debrief.cliffhanger.picture });
   const hostLines = lines.filter((l) => l.who === "host").map((l) => l.text);
   const toSay = useRef(0);
   useEffect(() => {

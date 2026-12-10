@@ -350,20 +350,53 @@ const points = {
     await c.close();
   },
   async write() {
+    // Visit 13 review (Dec 10): his REAL texts. Content first, never «only 1 sentence» for two; the model shows one sentence only.
     const { c, page } = await newPage();
     await open(page);
     await page.waitForSelector("[data-testid='write-input']", { timeout: 20000 });
     await waitLines(page);
-    for (const t of ["Er ist geschwommen.", "Flip hatte eine Schnur.", "Flip ist gesund."]) {
+    const send = async (t) => {
       await sel(page, "[data-testid='write-input']").fill(t);
       const d = saved(page);
       await press(sel(page, "[data-testid='write-send']"));
       await d;
       await settle(700);
-    }
+    };
+    await send("Flip kontte tauchen über 2min.Seiner Flose get es beser!");
+    const ask1 = await sel(page, "[data-testid='write-task-ask']").innerText();
+    check("write.real-try-asks-content", /Flosse passiert/.test(ask1) && !/Sätze|ganzer Satz/.test(ask1), ask1);
+    check("write.his-text-stays", (await sel(page, "[data-testid='write-input']").inputValue()).includes("Seiner Flose"));
+    await shot(page, "14a-writing-asks-content", true);
+    await send("Flip kontte tauchen über 2min. Seiner Flose get es beser!");
+    await send("Flip kontte tauchen über 2min. Er konte Schwimen!");
     await page.waitForSelector("[data-testid='write-task-model']", { timeout: 10000 });
-    check("write.model-after-3", true);
-    await shot(page, "14-writing-model-after-3", true);
+    const model = await sel(page, "[data-testid='write-task-model']").innerText();
+    check("write.model-is-one-sentence", /Angelschnur/.test(model) && !/geschwommen und getaucht/.test(model), model);
+    await shot(page, "14b-writing-model-one-sentence", true);
+    await c.close();
+  },
+  async spelling() {
+    // Met in his spelling → one round: up to 3 marked words, one rule; the corrected version ends the step.
+    const { c, page } = await newPage();
+    await open(page);
+    await page.waitForSelector("[data-testid='write-input']", { timeout: 20000 });
+    await waitLines(page);
+    await sel(page, "[data-testid='write-input']").fill("Flip hatte eine Angelschnur an der Flose. Er konte jeden Tag tauchen und Schwimen.");
+    let d = saved(page);
+    await press(sel(page, "[data-testid='write-send']"));
+    await d;
+    await page.waitForSelector("[data-testid='write-spelling-marks']", { timeout: 10000 });
+    const marks = (await sel(page, "[data-testid='write-spelling-marks']").getAttribute("data-marks")) ?? "";
+    const ask = await sel(page, "[data-testid='write-task-ask']").innerText();
+    check("spelling.three-marks-one-rule", marks.split("|").length <= 3 && /Flose/.test(marks) && /kurzen/.test(ask), { marks, ask });
+    await shot(page, "14c-writing-spelling-marks", true);
+    await sel(page, "[data-testid='write-input']").fill("Flip hatte eine Angelschnur an der Flosse. Er konnte jeden Tag tauchen und schwimmen.");
+    d = saved(page);
+    await press(sel(page, "[data-testid='write-send']"));
+    await d;
+    await page.waitForSelector("[data-testid='write-done']", { timeout: 10000 });
+    check("spelling.corrected-ends-step", (await sel(page, "[data-testid='write-done']").getAttribute("data-with-help")) === "false");
+    await shot(page, "14d-writing-done", true);
     await c.close();
   },
   async complete() {

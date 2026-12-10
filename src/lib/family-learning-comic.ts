@@ -254,8 +254,10 @@ export function diveColours(dives: readonly { seconds: number }[], min: number, 
 }
 
 /** Is the click (in % of the photo) on one of the target areas? */
-export function spotHit(targets: readonly { x: number; y: number; w: number; h: number }[], x: number, y: number): boolean {
-  return targets.some((t) => x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h);
+/** Visit 13 review (Dec 10): a click right next to the thing counts too (`margin`, in % of the picture), so a near miss on a thin line is never «Noch nicht». */
+export const SPOT_MARGIN = 3;
+export function spotHit(targets: readonly { x: number; y: number; w: number; h: number }[], x: number, y: number, margin = SPOT_MARGIN): boolean {
+  return targets.some((t) => x >= t.x - margin && x <= t.x + t.w + margin && y >= t.y - margin && y <= t.y + t.h + margin);
 }
 
 export type { MissionLine };

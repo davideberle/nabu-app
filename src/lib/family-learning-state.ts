@@ -840,6 +840,8 @@ export type OpEnv = {
   tutorReceipt?: import("./family-learning-trust.ts").ReceiptInput;
   /** Content v7: Nokt's conversation is switched on for this deployment (server env only; plans offers/reactions, grants nothing). */
   noktEnabled?: boolean;
+  /** Visit 13 review (Dec 10): the server's dictionary lookup for spelling marks (absent: no spelling round). */
+  spell?: import("./family-learning-spelling.ts").SpellLookup;
 };
 
 export class LearningOpError extends Error {
@@ -2609,7 +2611,7 @@ export function applyLearningOp(input: MissionState, op: LearningOp, env: OpEnv)
       requireStage(state, content, "mission");
       const visit = currentVisit(state);
       try {
-        const out = applyMissionAction(state, op.action, { content, settings: env.settings, nowIso, newId: env.newId, visit: visit.id, tutor: { available: env.tutorAvailable === true, child: state.child, origin: env.tutorOrigin ?? "missing", ...(env.tutorReceipt !== undefined ? { receipt: env.tutorReceipt } : {}) }, noktEnabled: env.noktEnabled === true });
+        const out = applyMissionAction(state, op.action, { content, settings: env.settings, nowIso, newId: env.newId, visit: visit.id, tutor: { available: env.tutorAvailable === true, child: state.child, origin: env.tutorOrigin ?? "missing", ...(env.tutorReceipt !== undefined ? { receipt: env.tutorReceipt } : {}) }, noktEnabled: env.noktEnabled === true, ...(env.spell ? { spell: env.spell } : {}) });
         records.attempts.push(...out.records.attempts);
         records.exposures.push(...out.records.exposures);
         records.supports.push(...out.records.supports);
