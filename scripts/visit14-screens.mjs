@@ -227,6 +227,8 @@ const points = {
     await settle(700);
     const fb = await sel(page, "[data-testid='decide-feedback']").innerText().catch(() => "");
     check("place.hafen-nudge", /Wo haben wir Flip damals gefunden/.test(fb), fb);
+    // Dec 12 (audio audit): Herr Baumann says it, in his bubble (its recorded clip).
+    check("place.hafen-nudge-spoken-by-baumann", (await sel(page, "[data-testid='decide-feedback'][data-voiced='true'] [data-testid='step-feedback'][data-language='de']").count()) === 1);
     await shot(page, "07b-step5-hafen-nudge", true);
     d = saved(page);
     await press(sel(page, "[data-testid='decide-pick-strand']"));
@@ -285,18 +287,104 @@ const points = {
     await open(page);
     await page.waitForSelector("[data-testid='request-input']", { timeout: 20000 });
     await waitLines(page);
-    check("mateo.live-open", (await sel(page, "[data-testid='character-live']").count()) === 1, await testids(page));
+    check("mateo.live-talk-mounted-not-beside", (await sel(page, "[data-testid='character-live']").count()) === 1 && !(await sel(page, "[data-testid='character-live']").isVisible()), await testids(page));
     await shot(page, "12a-mateo-panel", true);
     await enabled(page, "[data-testid='request-input']", 30000).catch(() => null);
     await sel(page, "[data-testid='request-input']").fill("Necesitamos una caja");
     const d = saved(page);
     await press(sel(page, "[data-testid='request-send']"));
     await d;
-    await page.waitForFunction(() => document.querySelectorAll("[data-testid='character-live'] li[data-role='nokt']").length > 0, null, { timeout: 30000 }).catch(() => null);
+    await page.waitForSelector("[data-testid='character-reply-text']", { timeout: 30000 }).catch(() => null);
     await settle(1200);
-    const t = await sel(page, "[data-testid='character-live']").innerText().catch(() => "");
-    check("mateo.answers-live-in-spanish", /¿Y necesita agua Flip\?/.test(t), t.slice(0, 400));
+    const t = await sel(page, "[data-testid='character-reply-text']").innerText().catch(() => "");
+    check("mateo.answers-live-in-spanish-in-scene", /Mira la foto grande|¿Y necesita agua Flip\?/.test(t), t.slice(0, 400));
     await shot(page, "12b-mateo-live", true);
+    await c.close();
+  },
+  // Dec 12 (live fix, REVIEW-V14 §1): incomplete sentence → the missing word named with its picture, his text kept; Dr. Mateo's
+  // live reply in the scene (no side panel); a complete sentence while a character reply is still on its way → the step is done.
+  async mateolive() {
+    const { c, page } = await newPage();
+    const puts = [];
+    page.on("response", (r) => { if (r.url().endsWith("/api/family/learning/mission") && r.request().method() === "PUT") puts.push(r.status()); });
+    await open(page);
+    await page.waitForSelector("[data-testid='request-input']", { timeout: 20000 });
+    await waitLines(page);
+    check("mateolive.no-side-panel", !(await sel(page, "[data-testid='character-sidebar']").isVisible()) && (await sel(page, "[data-testid='character-live-hidden']").count()) === 1, await testids(page));
+    const send = async (text) => {
+      await enabled(page, "[data-testid='request-input']", 30000).catch(() => null);
+      await sel(page, "[data-testid='request-input']").fill(text);
+      await enabled(page, "[data-testid='request-send']", 30000);
+      const d = page.waitForResponse((r) => r.url().endsWith("/api/family/learning/mission") && r.request().method() === "PUT" && r.status() === 200, { timeout: 30000 });
+      await press(sel(page, "[data-testid='request-send']"));
+      await d;
+      await settle(500);
+    };
+    // 1) his real incomplete sentence
+    await send("Necesitamos una toalla.No necesita agua.");
+    await page.waitForSelector("[data-testid='step-feedback-text']", { timeout: 20000 });
+    const fb = await sel(page, "[data-testid='step-feedback-text']").innerText();
+    check("mateolive.missing-word-named-in-spanish", /Te falta la caja/.test(fb) && !/Necesitamos/.test(fb), fb);
+    check("mateolive.missing-word-picture", (await sel(page, "[data-testid='step-feedback'][data-picture='photo-transport-box'] [data-testid='step-feedback-picture']").count()) === 1);
+    check("mateolive.text-kept", (await sel(page, "[data-testid='request-input']").inputValue()) === "Necesitamos una toalla.No necesita agua.", await sel(page, "[data-testid='request-input']").inputValue());
+    await press(sel(page, "[data-testid='step-feedback-translate']"));
+    check("mateolive.german-behind-tap", /Kiste/.test(await sel(page, "[data-testid='step-feedback-de']").innerText()));
+    await shot(page, "25a-mateo-missing-word", true);
+    // 2) Dr. Mateo's live reply arrives in the scene, under the step's own line
+    await page.waitForSelector("[data-testid='character-reply-text']", { timeout: 30000 });
+    const live = await sel(page, "[data-testid='character-reply-text']").innerText();
+    check("mateolive.reply-in-scene-reacts-to-content", /Mira la foto grande/.test(live), live);
+    await shot(page, "25b-mateo-live-reply-in-scene", true);
+    // 3) another incomplete sentence; while Dr. Mateo's reply is on its way, the complete one
+    await send("Necesitamos una toalla y agua.");
+    await page.waitForSelector("[data-testid='character-reply-waiting']", { timeout: 20000 });
+    const inFlight = await sel(page, "[data-testid='character-reply-waiting']").isVisible();
+    await shot(page, "25c-mateo-reply-in-flight", true);
+    await sel(page, "[data-testid='request-input']").fill("Necesitamos una caja y toalla sin agua.");
+    await enabled(page, "[data-testid='request-send']", 30000);
+    await press(sel(page, "[data-testid='request-send']"));
+    await page.waitForSelector("[data-testid='scene-panel'][data-step='F7-MATEO'][data-status='done']", { timeout: 30000 }).catch(() => null);
+    await settle(800);
+    const status = await sel(page, "[data-testid='scene-panel']").getAttribute("data-status");
+    const body = await page.locator("body").innerText();
+    check("mateolive.done-while-reply-in-flight", inFlight && status === "done" && !/neuerer Stand/.test(body), { inFlight, status, puts });
+    check("mateolive.done-line", /Una caja y una toalla, sin agua/.test(body), body.slice(0, 300));
+    await shot(page, "25d-mateo-done", true);
+    await c.close();
+  },
+  // Dec 12 (live fix): the tries are used up — the sentence appears, copying it finishes the step.
+  async mateo3() {
+    const { c, page } = await newPage();
+    await open(page);
+    await page.waitForSelector("[data-testid='request-shown']", { timeout: 20000 });
+    const shown = await sel(page, "[data-testid='request-shown']").innerText();
+    check("mateo3.sentence-shown", /Necesitamos una caja y una toalla/.test(shown), shown);
+    await shot(page, "26a-mateo-sentence-shown", true);
+    await enabled(page, "[data-testid='request-input']", 30000).catch(() => null);
+    await sel(page, "[data-testid='request-input']").fill("Necesitamos una caja y una toalla");
+    await press(sel(page, "[data-testid='request-send']"));
+    await page.waitForSelector("[data-testid='scene-panel'][data-step='F7-MATEO'][data-status='practiced']", { timeout: 30000 }).catch(() => null);
+    check("mateo3.finished-by-copying", (await sel(page, "[data-testid='scene-panel']").getAttribute("data-status")) === "practiced");
+    await shot(page, "26b-mateo-copied", true);
+    await c.close();
+  },
+  // Dec 12 (live fix, REVIEW-V14 §2): a wrong guess is plainly «not right» after he committed; nothing is marked before.
+  async coldwrong() {
+    const { c, page } = await newPage();
+    await open(page);
+    await page.waitForSelector("[data-testid='decide-task']", { timeout: 20000 });
+    await waitLines(page);
+    check("coldwrong.nothing-marked-before", (await sel(page, "[data-testid^='guess-']").count()) === 0);
+    const d = saved(page);
+    await press(sel(page, "[data-testid='decide-pick-fast']"));
+    await d;
+    await settle(900);
+    check("coldwrong.his-pick-not-right", (await sel(page, "[data-testid='decide-option-fast'][data-verdict='wrong'] [data-testid='guess-wrong']").count()) === 1);
+    check("coldwrong.right-one-shown", (await sel(page, "[data-testid='decide-option-slow'][data-verdict='right'] [data-testid='guess-right']").count()) === 1);
+    check("coldwrong.no-empty-success-box", (await sel(page, "[data-testid='decide-feedback']").count()) === 0);
+    const t = await sel(page, "[data-testid='scene-panel']").innerText();
+    check("coldwrong.reaction-says-wrong", /Nein, das stimmt nicht/.test(t) && /so warm wie das Wasser/.test(t), t.slice(0, 600));
+    await shot(page, "27-cold-wrong-guess", true);
     await c.close();
   },
   async way() {

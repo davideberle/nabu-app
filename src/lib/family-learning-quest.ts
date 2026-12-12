@@ -459,7 +459,21 @@ export type DebriefRecord = { tricky: string | null; next: string | null; placem
 // his own words can fill («{fragment}») are left out: they are shown, never spoken.
 // ---------------------------------------------------------------------------
 
-type StepLines = { id: string; kind: string; character: string | null; spot?: { prompt: string; miss: string; found: string }; questions?: { prompt: string; hear?: { say: string; slow: string } }[]; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: { language: string; recast?: RecastSpec } };
+/** The Spanish-scene lines the app adds to a request (frame 2): the repair ending and the two practice lines after the shown sentence. */
+export const ES_REQUEST_LINES = {
+  repairEnd: "Escribe la frase otra vez.",
+  practiceAgain: "Todavía no es igual. Mira bien la frase de arriba y escríbela otra vez.",
+  practiceKeep: "La frase todavía no está bien. La guardamos para la próxima vez.",
+} as const;
+
+/** Frame 2's repair line: the near-miss acknowledgement, ONE spelling note, the request to write again. */
+export function esRepairLine(ack: string | undefined, note: string | undefined): string {
+  return [ack ?? "", note ?? "", ES_REQUEST_LINES.repairEnd].filter(Boolean).join(" ");
+}
+
+type ProduceLines = { language: string; recast?: RecastSpec; feedback?: { distractor: string; unclear: string; lexical: string; almost?: string }; missing?: { line: string; ask: string }[]; nearMiss?: { ack: string }; repairWords?: { spellingNote: string }[]; de?: unknown };
+
+type StepLines = { id: string; kind: string; character: string | null; spot?: { prompt: string; miss: string; found: string }; questions?: { prompt: string; hear?: { say: string; slow: string } }[]; talk?: ReasonSpec; decide?: { why?: ReasonSpec }; write?: { task?: { sentences: number; parts: { ask: string }[]; askMoreSentences: string; askFullSentence: string; model: string } }; produce?: ProduceLines };
 export type QuestLine = { text: string; speaker: string; language: "de" | "en" | "es"; where: string };
 
 function subsets<T>(items: T[]): T[][] {
@@ -499,6 +513,16 @@ export function questLines(m: { quest?: QuestDef; steps: StepLines[]; characters
         push(rc.line.replace("{es}", es.charAt(0).toUpperCase() + es.slice(1)), s.character, (s.produce!.language as "es") ?? "es", `${s.id} recast`);
       }
     }
+  }
+  // Dec 12 (Visit 14 F7-MATEO review): a request whose content names its missing words speaks the step's own feedback in the
+  // character's voice (the feedback, the missing-word lines, the repair lines, the practice lines after the shown sentence).
+  for (const s of m.steps) {
+    const p = s.produce;
+    if (!p?.missing?.length || !s.character || p.language !== "es") continue;
+    const where = `${s.id} feedback`;
+    for (const t of [p.feedback?.distractor, p.feedback?.unclear, p.feedback?.lexical, p.feedback?.almost, ...p.missing.flatMap((x) => [x.line, x.ask])]) if (t) push(t, s.character, "es", where);
+    for (const w of p.repairWords ?? []) push(esRepairLine(p.nearMiss?.ack, w.spellingNote), s.character, "es", `${s.id} repair`);
+    for (const t of [ES_REQUEST_LINES.practiceAgain, ES_REQUEST_LINES.practiceKeep]) push(t, s.character, "es", `${s.id} practice`);
   }
   // The reviewed fallback lines of every character that can be talked to live (in the character's own language and voice).
   for (const s of m.steps) {

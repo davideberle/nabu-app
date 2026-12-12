@@ -104,7 +104,19 @@ export type MissionProduce = {
   /** Words the bounded repair may recognise (frame words and the target word). */
   repairWords: MissionRepairWord[];
   /** Reviewed child-facing lines; never a matcher error. */
-  feedback: { distractor: string; unclear: string; lexical: string };
+  /**
+   * Dec 12 (Visit 14 F7-MATEO review): `almost` — his sentence already starts with the frame and has every target word, but is
+   * not yet one of the accepted ones (never «start with …» when he already did).
+   */
+  feedback: { distractor: string; unclear: string; lexical: string; almost?: string };
+  /**
+   * Dec 12 (Visit 14 F7-MATEO review): what to say when his sentence starts with the frame but a target word is missing — one entry
+   * per target word (its forms as typed), checked in order; only the first missing one is named. `line` names the word (help:
+   * recorded before it is shown, the word counts as supplied); `ask` points at the picture without naming it (a try made before
+   * the named hint existed). `de` = the German behind «Auf Deutsch?»; `picture` = the word picture beside the line; `note` =
+   * what the live character is told (German, never shown).
+   */
+  missing?: { word: string; forms: string[]; line: string; ask: string; de: string; askDe: string; picture?: string; note: string }[];
   /** Word bank (help, recorded before it is shown). */
   wordBank: string[];
   /** Content v6 (V6-F07): acknowledge the understood word first, then ONE specific spelling correction per try. */
@@ -114,7 +126,7 @@ export type MissionProduce = {
   /** Quest frame (Dec 3): the character stays in her language — German or mixed words are recast (reviewed glossary). */
   recast?: import("./family-learning-quest.ts").RecastSpec;
   /** Dec 7 (Visit 13): the reviewed German of the instruction and the lines, only behind «Was heisst das?». */
-  de?: { instruction: string; feedback: { distractor: string; unclear: string; lexical: string }; nearMiss?: string };
+  de?: { instruction: string; feedback: { distractor: string; unclear: string; lexical: string; almost?: string }; nearMiss?: string };
   /** Dec 7 (Visit 13, BUILD-BRIEF A5): his sentence also goes to the character live (purpose `character`); the app still scores. */
   live?: boolean;
   /** Dec 7: pictured words beside the request (word → picture id), e.g. the new word and the recalled one. */
@@ -285,6 +297,13 @@ export type MissionDecide = {
   /** Isabel, Visit 8: a care decision with consequences. Both options are valid and unscored; each
    *  moves the chick's condition (`effect`) and tells what happened (`after`, with `afterPicture`). */
   consequence?: boolean;
+  /**
+   * Dec 12 (Visit 14 review, F2-COLD): on a free choice, the id of the option that is RIGHT — a guess, then the explanation. The
+   * pick still finishes the step unscored; only after he committed does the card say plainly whether it was right.
+   */
+  guess?: string;
+  /** Dec 12 (Visit 14 audio audit): the options' `feedback` lines are spoken by the step's character (recorded clips), not only shown. */
+  voiceFeedback?: boolean;
   /** `guard`: a short word that gives this right option away; Nokt may not say it while the choice is open. `own`: his own word instead of a preset. */
   options: {
     id: string; label: string; viable?: boolean; feedback?: string; grid?: MissionGrid | null; picture?: string;
@@ -938,6 +957,15 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
         const words = Array.isArray(p.repairWords) ? (p.repairWords as unknown[]) : [];
         if (!words.length) problems.push(`${sl}: repairWords required (bounded spelling repair)`);
         for (const w of words) if (!isRecord(w) || !str(w.word) || !str(w.meaningDe) || !str(w.spellingNote)) problems.push(`${sl}: malformed repair word`);
+        // Dec 12: the missing-word lines name (or point at) one target word each; its forms must be keywords.
+        if (p.missing !== undefined) {
+          const ms = Array.isArray(p.missing) ? (p.missing as unknown[]) : [];
+          if (!ms.length) problems.push(`${sl}: missing must list the target words`);
+          for (const m of ms) {
+            if (!isRecord(m) || !str(m.word) || !Array.isArray(m.forms) || !(m.forms as unknown[]).length || !["line", "ask", "de", "askDe", "note"].every((k) => str(m[k]))) problems.push(`${sl}: malformed missing-word entry`);
+            else for (const f of m.forms as string[]) if (!kw.includes(normalize(f))) problems.push(`${sl}: missing form "${f}" is not a keyword`);
+          }
+        }
         if (s.kind === "recall") {
           const r = isRecord(s.retrieval) ? s.retrieval : null;
           if (!r || (!str(r.focus) && !str(r.step)) || !str(r.note)) problems.push(`${sl}: a recall step must name the evidence it revisits`);
@@ -969,11 +997,13 @@ function checkMission(m: Record<string, unknown>, problems: string[]) {
         decides += 1;
         const d = isRecord(s.decide) ? s.decide : null;
         const opts = Array.isArray(d?.options) ? (d!.options as unknown[]) : [];
+        if (d?.voiceFeedback !== undefined && (d.voiceFeedback !== true || !str(s.character))) problems.push(`${sl}: voiceFeedback is true and needs the step's character`);
         // Dec 10 (Visit 14, BUILD-BRIEF A1): a free choice (`consequence`) in a map mission — every option is allowed and
         // nothing is scored, so there is no rule to break; each option needs its id and label (its consequence lines are optional).
         if (d?.consequence === true && m.presentation === "map") {
           if (!str(d.prompt) || opts.length < 2 || opts.some((o) => !isRecord(o) || !str(o.id) || !str(o.label))) problems.push(`${sl}: a free choice needs a prompt and at least two options with id and label`);
           if (d.why !== undefined) problems.push(`${sl}: a free choice asks no «Warum?» (nothing is right or wrong)`);
+          if (d.guess !== undefined && !opts.some((o) => isRecord(o) && o.id === d.guess)) problems.push(`${sl}: guess must name one of the options`);
           break;
         }
         if (!d || !str(d.prompt) || !str(d.rule) || opts.length < 2) problems.push(`${sl}: decide needs a prompt, the rule and at least two options`);

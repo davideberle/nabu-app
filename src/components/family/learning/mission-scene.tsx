@@ -756,26 +756,33 @@ export function PlacePicture({ kind }: { kind: "greenhouse" | "gate" | "boat" | 
 
 // --- the Spanish request -------------------------------------------------------------------
 
-export function RequestTask({ active, busy, act, telemetry, lang = "de", speakerName = "Rosa", onSaid }: { active: MissionActiveView; busy: boolean; act: Act; telemetry: SceneTelemetry; /** Dec 7: the scene's language and the character he speaks to; `onSaid` = his sentence also goes to the character live. */ lang?: SceneLang; speakerName?: string; onSaid?: (text: string) => void }) {
+export function RequestTask({ active, busy, act, telemetry, lang = "de", speakerName = "Rosa", onSaid, guidance = null, sendWaits = false }: { active: MissionActiveView; busy: boolean; act: Act; telemetry: SceneTelemetry; /** Dec 7: the scene's language and the character he speaks to; `onSaid` = his sentence also goes to the character live. */ lang?: SceneLang; speakerName?: string; onSaid?: (text: string) => void; /** Dec 12: the step's feedback and the character's live reply, shown in the scene under the instruction (they replace the plain feedback lines here). */ guidance?: ReactNode; /** Dec 12: a character line is still playing — sending waits for it. */ sendWaits?: boolean }) {
   const p = active.produce!;
   const w = uiWords(lang);
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const done = active.status !== "active";
+  const exhausted = active.phase === "exhausted";
+  // Dec 12 (Visit 14 F7-MATEO review): his text stays in the box after a miss, so he can change it instead of typing it again. A new
+  // step, or the shown sentence to copy (tries used up), starts with an empty box.
+  useEffect(() => setText(""), [active.id, exhausted]);
   useEffect(() => {
     if (!done && !p.askMeaning) inputRef.current?.focus({ preventScroll: true });
   }, [done, p.askMeaning, p.tries, active.phase]);
   if (done) return null;
-  const exhausted = active.phase === "exhausted";
-  const say = () => {
-    if (!busy && text.trim()) {
-      if (!exhausted) onSaid?.(text.trim());
-      void act(exhausted ? { a: "practice", step: active.id, response: text } : { a: "produce", step: active.id, response: text, modality: "typed" }).then((ok) => ok && setText(""));
-    }
+  const say = async () => {
+    const said = text.trim();
+    if (busy || sendWaits || !said) return;
+    // Dec 12 (Visit 14 F7-MATEO review): the step check gets his sentence FIRST — the character's live talk writes to the same
+    // record, and sent first it made the answer stale (5 of his 6 sentences never reached the step). Only a sentence that did not
+    // finish the step goes on to the character afterwards (who then knows what the step found).
+    const out = await act(exhausted ? { a: "practice", step: active.id, response: text } : { a: "produce", step: active.id, response: text, modality: "typed" });
+    if (!exhausted && out && out.finished !== true) onSaid?.(said);
   };
   return (
     <div className="grid gap-4" data-testid="request-task" data-language={p.language}>
       <p className="text-xl leading-snug">{p.instruction}</p>
+      {guidance}
       {exhausted && p.shownSentence ? (
         <p className="rounded-2xl px-4 py-3 text-xl" style={{ background: "#eef1e8", borderLeft: `5px solid ${ACTION}` }} data-testid="request-shown">
           {w.saidSo} <strong lang={p.language}>{p.shownSentence}</strong>
@@ -785,7 +792,7 @@ export function RequestTask({ active, busy, act, telemetry, lang = "de", speaker
         className="grid gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          say();
+          void say();
         }}
       >
         <label htmlFor="scene-request" data-fold="question" className="text-2xl font-semibold" lang={p.language}>
@@ -793,14 +800,14 @@ export function RequestTask({ active, busy, act, telemetry, lang = "de", speaker
         </label>
         <input {...NO_TYPING_HELP} id="scene-request" data-fold="input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value.slice(0, 200))} lang={p.language} disabled={!!p.askMeaning || (exhausted && (p.practiceLeft ?? 1) === 0)} className="h-14 w-full max-w-xl rounded-xl border-2 px-3 text-xl" style={{ borderColor: "#8ba8a4" }} autoComplete="off" autoCorrect="off" spellCheck={false} data-testid="request-input" />
         <div>
-          <button data-fold="primary" type="submit" className={btn} style={primary} disabled={busy || !text.trim() || !!p.askMeaning || (exhausted && (p.practiceLeft ?? 1) === 0)} data-testid="request-send">
+          <button data-fold="primary" type="submit" className={btn} style={primary} disabled={busy || sendWaits || !text.trim() || !!p.askMeaning || (exhausted && (p.practiceLeft ?? 1) === 0)} data-testid="request-send">
             {exhausted ? w.practice : w.sayTo(speakerName)}
           </button>
         </div>
       </form>
       {/* Quest frame: while Rosa's Spanish recast answers his German words, her older repair line would contradict it. */}
-      {active.recast ? null : p.repairLine ? <Feedback tone="retry" text={p.repairLine} /> : p.feedback ? <Feedback tone="retry" text={p.feedback} /> : null}
-      {p.practiceFeedback ? <Feedback tone="practice-wrong" text={p.practiceFeedback} /> : null}
+      {guidance ? null : active.recast ? null : p.repairLine ? <Feedback tone="retry" text={p.repairLine} /> : p.feedback ? <Feedback tone="retry" text={p.feedback} /> : null}
+      {p.practiceFeedback && !guidance ? <Feedback tone="practice-wrong" text={p.practiceFeedback} /> : null}
       {p.askMeaning ? (
         <div className="grid gap-2 rounded-2xl px-4 py-3" style={{ background: WARN_BG }} data-testid="ask-meaning">
           <p className="text-lg">{w.which(p.askMeaning.given)}</p>

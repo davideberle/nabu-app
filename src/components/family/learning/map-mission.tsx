@@ -34,7 +34,7 @@ import { NoktButton, NoktPanel, type NoktActivity, type NoktTranscribe, type Nok
 import type { NoktPanelTelemetry, NoktTelemetryPurpose, NoktTelemetryState } from "@/lib/family-learning-telemetry-schema";
 import { NoktTalk, type NoktTalkTurnFn } from "./nokt-talk";
 import { NO_TYPING_HELP } from "@/lib/family-input-hygiene";
-import { CharacterTalk, ObjectiveToast, QuestCard, QuestComplete, QuestLog, QuestWrite, RecastBubble } from "./quest-frame";
+import { CharacterTalk, LiveReplyBubble, ObjectiveToast, QuestCard, QuestComplete, QuestLog, QuestWrite, RecastBubble, StepFeedbackBubble } from "./quest-frame";
 import { BundleDrag, DiveTest, KasseCount, PictureCard, SpotPhoto, kasseCoins } from "./comic-frame";
 import { GapTask, HearingTask, PlaceValueChart } from "./visit14-tasks";
 
@@ -90,6 +90,19 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
   const charOpen = liveRequest && charPage ? charPage : charOpenState;
   const [said, setSaid] = useState<{ key: string; text: string; via: "typed" | "voice" } | null>(null);
   const [charWaiting, setCharWaiting] = useState(false);
+  // Dec 12 (Visit 14 F7-MATEO review): at a live request the talk runs unseen and its latest line is shown in the scene, under the
+  // task (no side panel). His sentence waits until the step's own feedback line has finished playing (no two voices at once).
+  const [heldSaid, setHeldSaid] = useState<{ key: string; text: string; via: "typed" | "voice" } | null>(null);
+  useEffect(() => {
+    if (!heldSaid || charSpeaking) return;
+    // A moment's grace: the feedback line mounts with his answer and reports «speaking» in the same commit.
+    const t = window.setTimeout(() => {
+      setSaid(heldSaid);
+      setHeldSaid(null);
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [heldSaid, charSpeaking]);
+  const [liveLine, setLiveLine] = useState<{ page: string; text: string } | null>(null);
   const welcomeDue = enabled && !skip && talk?.welcome === "due" && nokt.intentionalEntry;
   const [open, setOpen] = useState<"none" | "welcome" | "page">(welcomeDue ? "welcome" : "none");
   // Nov 18: what the open conversation is doing (speaking / waiting / idle) and its session, for the close telemetry.
@@ -241,6 +254,7 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
           scrollLines
           speaker={{ name: speakerChar.name, portrait: characterPortrait(speakerChar), language: (speakerChar.language as "de" | "es" | "en") ?? "de", id: speakerChar.id, gender: speakerChar.gender ?? null }}
           onWaitingChange={setCharWaiting}
+          onLine={liveRequest ? (l) => { if (l.role !== "child") setLiveLine({ page: charPage, text: l.text }); } : undefined}
           inject={liveRequest ? said : null}
           inputHidden={liveRequest}
         />
@@ -251,7 +265,12 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
       )}
     </aside>
   ) : null;
-  const dock: ReactNode = characterDock ? characterDock : writingLive && writePage ? (
+  // Dec 12: at a live request the character's talk stays mounted (it sends, guards and speaks) but is not shown beside the scene.
+  // Only where the step's own guidance is in the scene (content with missing-word lines); earlier requests keep the panel.
+  const liveTalkHidden = liveRequest && !!characterDock && active?.produce?.feedbackKey !== undefined;
+  const lastSessionLine = charSession?.lines.filter((l) => l.role !== "child").at(-1)?.text ?? null;
+  const liveReplyText = liveRequest && charPage ? (liveLine?.page === charPage ? liveLine.text : lastSessionLine) : null;
+  const dock: ReactNode = characterDock && !liveTalkHidden ? characterDock : liveTalkHidden ? null : writingLive && writePage ? (
     <aside className="order-first grid max-h-[calc(100dvh-2rem)] content-start gap-3 overflow-y-auto md:sticky md:top-4 md:order-none" data-testid="nokt-sidebar" data-dock="writing">
       <NoktTalk key={writePage} child={child} purpose="writing" sessionId={writingSession && !writingSession.closed ? writingSession.id : null} initialLines={writingSession?.lines ?? []} opener={!writingSession} ended={!!writingSession?.ended} blocking waitingLine="Gib mir ein paar Sekunden …" speech={speech} transcribe={nokt.transcribe} turn={nokt.talkTurn!} title={active?.write?.plural ? "Nokt liest deine Sätze" : "Nokt liest deinen Satz"} testId="nokt-writing" onEnded={endWriting} onLine={(l) => { if (l.role !== "child") { setWritingAnsweredFor(writePage); if (strict) setWritingHold(writePage); } }} telemetry={nokt.telemetry ?? null} sentenceKey={strict?.unsent && (strict.versions > 1 || !!writingSession) ? `v${strict.versions}` : null} onWaitingChange={setWritingAnswering} />
     </aside>
@@ -290,7 +309,7 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
         speech={speech}
         onWalk={onWalk}
         act={act}
-        renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering, onCharacterSpeaking: setCharSpeaking, onSaid: liveRequest ? (text) => setSaid({ key: `${Date.now()}`, text, via: "typed" }) : undefined })}
+        renderTask={(a) => MapTask({ child, view, active: a, busy, act, speech, telemetry, nokt, writingLive: writingWaits, noktOnTask: open === "page" && !!solvePart, noktReads: writingLive, noktAnswering: writingLive && writingAnswering, onCharacterSpeaking: setCharSpeaking, onSaid: liveRequest ? (text) => setHeldSaid({ key: `${Date.now()}`, text, via: "typed" }) : undefined, liveReply: liveTalkHidden ? { text: liveReplyText, waiting: charWaiting } : null, characterSpeaking: charSpeaking })}
         sceneLocked={writingLive || (!!strict && active?.status === "active")}
         sceneWaiting={charSpeaking || charWaiting}
       />
@@ -303,6 +322,7 @@ export function MapMission({ child, view, mission, markers, busy, act, speech, n
       ) : null}
       </div>
       {dock}
+      {liveTalkHidden ? <div hidden data-testid="character-live-hidden">{characterDock}</div> : null}
       {quest && !active ? <aside className="grid content-start gap-3 md:sticky md:top-4" data-testid="quest-aside"><QuestLog quest={quest} characters={mission.characters} /></aside> : null}
       {quest ? <QuestOverlays quest={quest} mission={mission} visitKey={`${visitId}:${view.visit?.startedAt ?? ""}`} busy={busy} act={act} /> : null}
       {dock || skip ? null : <NoktButton child={child} onOpen={openDock} />}
@@ -339,8 +359,29 @@ function QuestOverlays({ quest, mission, visitKey, busy, act }: { quest: NonNull
   return null;
 }
 
+/**
+ * Dec 12 (Visit 14 F7-MATEO review): a request whose content names its missing words shows the step's own guidance in the scene, in
+ * the character's voice (what is missing + its picture, the repair line, the practice line), and below it the character's live
+ * reply. Other requests keep their plain feedback lines (null here).
+ */
+function requestGuidance(active: MissionActiveView, characters: MissionView["characters"], speaking: (s: boolean) => void, liveReply: { text: string | null; waiting: boolean } | null): ReactNode {
+  const p = active.produce;
+  if (!p || active.status !== "active" || p.feedbackKey === undefined) return null;
+  const practice = p.practiceFeedback ?? null;
+  const text = practice ?? (active.recast ? null : p.repairLine ?? p.feedback);
+  const key = practice ? `${active.id}:practice:${p.practiceLeft ?? 0}` : p.repairLine && !active.recast ? `${active.id}:repair:${p.tries}` : p.feedbackKey ?? `${active.id}:none`;
+  const picture = !practice && !p.repairLine ? p.feedbackPicture ?? null : null;
+  const label = picture ? Object.entries(active.wordPictures ?? {}).find(([, pic]) => pic === picture)?.[0] ?? null : null;
+  return (
+    <div className="grid gap-3" data-testid="request-guidance">
+      {text ? <StepFeedbackBubble key={key} text={text} de={!practice && !p.repairLine ? p.feedbackDe ?? null : null} picture={picture} label={label} character={active.character} characters={characters} speakKey={key} onSpeaking={speaking} /> : null}
+      {liveReply ? <LiveReplyBubble character={active.character} characters={characters} text={liveReply.text} waiting={liveReply.waiting} /> : null}
+    </div>
+  );
+}
+
 /** The body of a Visit 8 scene for the kinds that use the clearer task components; null = MissionWorld's own body. */
-export function MapTask({ child, view, active, busy, act, speech, telemetry, nokt, writingLive = false, noktOnTask = false, noktReads = false, noktAnswering = false, onCharacterSpeaking, onSaid }: { child: ChildId; view: ChildView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; nokt: MapNokt; writingLive?: boolean; noktOnTask?: boolean; /** Nov 18: Nokt's writing talk is live (it reads each new version). */ noktReads?: boolean; /** Nov 18 (t11): Nokt's reply in the writing talk is on its way. */ noktAnswering?: boolean; /** Quest frame: a character answers or speaks («Weiter» waits). */ onCharacterSpeaking?: (speaking: boolean) => void; /** Dec 7: his request also goes to the character live. */ onSaid?: (text: string) => void }): ReactNode | null {
+export function MapTask({ child, view, active, busy, act, speech, telemetry, nokt, writingLive = false, noktOnTask = false, noktReads = false, noktAnswering = false, onCharacterSpeaking, onSaid, liveReply = null, characterSpeaking = false }: { /** Dec 12: the live character's latest line at a live request (shown in the scene). */ liveReply?: { text: string | null; waiting: boolean } | null; /** Dec 12: a character line is playing (sending waits). */ characterSpeaking?: boolean; child: ChildId; view: ChildView; active: MissionActiveView; busy: boolean; act: Act; speech: ChildSpeechPlayer; telemetry: SceneTelemetry; nokt: MapNokt; writingLive?: boolean; noktOnTask?: boolean; /** Nov 18: Nokt's writing talk is live (it reads each new version). */ noktReads?: boolean; /** Nov 18 (t11): Nokt's reply in the writing talk is on its way. */ noktAnswering?: boolean; /** Quest frame: a character answers or speaks («Weiter» waits). */ onCharacterSpeaking?: (speaking: boolean) => void; /** Dec 7: his request also goes to the character live. */ onSaid?: (text: string) => void }): ReactNode | null {
   const characters = view.mission?.characters ?? [];
   const speaking = onCharacterSpeaking ?? (() => {});
   // Dec 7 (quest frame 2): the scene's language for the app's own words; the new pieces (spot, bundles, dives, Kasse).
@@ -394,7 +435,7 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
             ))}
           </div>
           {active.recast ? <RecastBubble key={active.recast.line} active={active} characters={characters} onSpeaking={speaking} /> : null}
-          <RequestTask active={active} busy={busy} act={act} telemetry={telemetry} lang={lang} speakerName={who} onSaid={onSaid} />
+          <RequestTask active={active} busy={busy} act={act} telemetry={telemetry} lang={lang} speakerName={who} onSaid={onSaid} guidance={requestGuidance(active, characters, speaking, liveReply)} sendWaits={characterSpeaking} />
         </div>
       );
     }
@@ -452,7 +493,7 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
     case "decide":
       return active.decide ? (
         <div className="grid gap-4">
-          <DecideTask active={active} busy={busy} act={act} />
+          <DecideTask active={active} busy={busy} act={act} characters={characters} onSpeaking={speaking} />
           {active.reason ? <CharacterTalk key={active.id} active={active} characters={characters} busy={busy} act={act} transcribe={nokt.transcribe} onSpeaking={speaking} /> : null}
         </div>
       ) : null;
@@ -485,7 +526,7 @@ export function MapTask({ child, view, active, busy, act, speech, telemetry, nok
   }
 }
 
-function DecideTask({ active, busy, act }: { active: MissionActiveView; busy: boolean; act: Act }) {
+function DecideTask({ active, busy, act, characters = [], onSpeaking }: { active: MissionActiveView; busy: boolean; act: Act; /** Dec 12: for a spoken feedback line. */ characters?: MissionView["characters"]; onSpeaking?: (s: boolean) => void }) {
   const d = active.decide!;
   const finished = active.status !== "active";
   const last = d.picked[d.picked.length - 1] ?? null;
@@ -542,9 +583,19 @@ function DecideTask({ active, busy, act }: { active: MissionActiveView; busy: bo
           {d.options.map((o) => {
             const picked = d.picked.some((p) => p.id === o.id);
             const chosen = d.chosen === o.id;
+            // Dec 12 (F2-COLD): a guess is judged only after he committed — then plainly: his wrong pick «Nicht richtig», the right one «Richtig».
+            const g = d.guess && d.guess.right ? d.guess : null;
+            const verdict = !g ? null : o.id === g.right ? "right" : chosen ? "wrong" : null;
+            const border = verdict === "right" ? "#42864f" : verdict === "wrong" ? "#b5462f" : g ? "#dce5df" : chosen ? "#42864f" : picked ? "#c77c14" : "#dce5df";
             return (
-              <div key={o.id} className="grid content-start gap-2 rounded-2xl border-2 p-3" style={{ borderColor: chosen ? "#42864f" : picked ? "#c77c14" : "#dce5df", background: "white" }} data-testid={`decide-option-${o.id}`}>
+              <div key={o.id} className={cn("grid content-start gap-2 rounded-2xl p-3", verdict ? "border-4" : "border-2")} style={{ borderColor: border, background: verdict === "wrong" ? "#fdf0ec" : verdict === "right" ? "#f2f8ec" : "white" }} data-testid={`decide-option-${o.id}`} data-verdict={verdict ?? ""}>
+                {verdict ? (
+                  <p className="justify-self-start rounded-full px-3 py-1 text-base font-bold" style={verdict === "right" ? { background: "#42864f", color: "white" } : { background: "#b5462f", color: "white" }} data-testid={`guess-${verdict}`}>
+                    {verdict === "right" ? (chosen ? "✓ Richtig!" : "✓ Richtig") : "✗ Nicht richtig"}
+                  </p>
+                ) : null}
                 {o.grid ? <PlanGrid grid={o.grid} caption={o.label} highlight={chosen} showCounts /> : <p className="text-lg font-semibold">{o.label}</p>}
+                {verdict === "wrong" ? <p className="text-base" data-testid="guess-yours">Das hast du gewählt.</p> : null}
                 {!finished ? (
                   <button type="button" className={btn} style={primary} disabled={busy} onClick={() => void act({ a: "decide", step: active.id, option: o.id })} data-testid={`decide-pick-${o.id}`} data-fold="input">
                     Diesen wählen
@@ -562,7 +613,13 @@ function DecideTask({ active, busy, act }: { active: MissionActiveView; busy: bo
           {ownRefused ? <p className="text-base" role="status" data-testid="decide-own-refused">Ein Name hat 2 bis 12 Buchstaben.</p> : null}
         </form>
       ) : null}
-      {last ? <Feedback tone={last.viable ? "success" : "retry"} text={last.feedback} testId="decide-feedback" /> : null}
+      {/* Dec 12: a free choice has no feedback line of its own — never an empty «✓» box that makes any pick look right. */}
+      {last && last.feedback && d.voiceFeedback && characters.length ? (
+        // Dec 12 (Visit 14 audio audit): the character says the feedback line (its recorded clip), in its own bubble.
+        <div data-testid="decide-feedback" data-tone={last.viable ? "success" : "retry"} data-voiced="true">
+          <StepFeedbackBubble key={`${active.id}:${d.picked.length}`} text={last.feedback} de={null} picture={null} label={null} character={active.character} characters={characters} speakKey={`${active.id}:${d.picked.length}`} onSpeaking={onSpeaking ?? (() => {})} />
+        </div>
+      ) : last && last.feedback ? <Feedback tone={last.viable ? "success" : "retry"} text={last.feedback} testId="decide-feedback" /> : null}
       {finished && d.reflect ? <p className="text-lg" data-testid="decide-reflect">Wenn du magst, erzähl Nokt: {d.reflect}</p> : null}
     </div>
   );

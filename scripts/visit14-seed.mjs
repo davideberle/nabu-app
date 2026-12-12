@@ -44,6 +44,10 @@ const POINTS = {
   look: () => at("F6-LOOK"),
   toalla: () => at("F6-TOALLA"),
   mateo: () => at("F7-MATEO"),
+  // Dec 12 (live fix): the browser check of Dr. Mateo's step with the in-scene guidance; and the tries used up.
+  mateolive: () => at("F7-MATEO"),
+  mateo3: () => ["Necesitamos una toalla.", "Necesitamos una toalla y agua.", "Necesitamos agua."].reduce((s, response) => m(s, { a: "produce", step: "F7-MATEO", response, modality: "typed" }), at("F7-MATEO")),
+  coldwrong: () => at("F2-COLD"),
   way: () => at("F8-WAY"),
   cart: () => at("F8-CART", "cart"),
   boat: () => at("F8-BOAT", "boat"),

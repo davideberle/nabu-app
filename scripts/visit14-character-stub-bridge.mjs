@@ -35,6 +35,9 @@ function answer(request) {
   if (c.purpose !== "character") return say("Erzähl mir mehr.", "respond");
   const ch = c.character ?? {};
   if (ch.language === "es") {
+    // Dec 12 (live fix): the app tells the character what its check found; a fictional reply that uses it (recast + one question).
+    const sc = c.scene ?? {};
+    if (sc.stillMissing) return say(`${/toalla/i.test(String(sc.hisLastSentence ?? "")) ? "Muy bien: una toalla. " : ""}¿Y para llevar a Flip? Mira la foto grande.`, "ask");
     if (kids <= 1) return say("¡Muy bien! ¿Y necesita agua Flip?", "ask");
     if (kids === 2) return say("Ja, eine Kiste und ein Handtuch, das ist gut.", "respond");
     return say("¡Perfecto! Una caja y una toalla, sin agua. ¡Vamos!", "respond");

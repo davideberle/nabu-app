@@ -31,7 +31,7 @@ import { characterFallbackLine, ENGINE_NAMES, looksSpanish, type CharacterFallba
 import { sha256Hex } from "./family-learning-hash.ts";
 import type { LearningContent, VisitId } from "./family-learning-content.ts";
 import type { MissionState, Records } from "./family-learning-state.ts";
-import { missionDefFor, missionRunOf, recordInterest, stepStatuses, MissionOpError, mechanicsFound, noteWritingShown, settleWritingRound, wrongRewrites, WRITING_REWRITES_BEFORE_SHOW, type InterestRecord, type MissionRun, type WritingStrict } from "./family-learning-mission.ts";
+import { missionDefFor, missionRunOf, recordInterest, sentenceGap, stepStatuses, MissionOpError, mechanicsFound, noteWritingShown, settleWritingRound, wrongRewrites, WRITING_REWRITES_BEFORE_SHOW, type InterestRecord, type MissionRun, type WritingStrict } from "./family-learning-mission.ts";
 import type { MissionDef, MissionStep } from "./family-learning-mission-spec.ts";
 import { asksQuestion, disclosesAnswer, isSentenceText, isStuckOrHelp, judgesAnswer, quotedSentence, rewritesSentence, statesNumber, NOKT_SAY_MAX_CHARS } from "./family-learning-nokt-contract.ts";
 import { receiptOrigin, provenanceOf, type ReceiptInput, type ReplyOrigin } from "./family-learning-trust.ts";
@@ -39,7 +39,7 @@ import { receiptOrigin, provenanceOf, type ReceiptInput, type ReplyOrigin } from
 export const NOKT_TALK_PURPOSES = ["home", "welcome", "visit", "writing", "debrief", "character"] as const;
 export type NoktTalkPurpose = (typeof NOKT_TALK_PURPOSES)[number];
 /** v6 (Dec 3, quest frame): the character purpose; no «Überspringen» line in the look back (no skip anywhere in a visit). */
-export const NOKT_TALK_PROMPT_VERSION = "nokt-talk-de-2026-12-10-v7";
+export const NOKT_TALK_PROMPT_VERSION = "nokt-talk-de-2026-12-12-v8";
 export const NOKT_TALK_INTENTS = ["ask", "respond", "encourage", "correct", "close"] as const;
 export type NoktTalkIntent = (typeof NOKT_TALK_INTENTS)[number];
 
@@ -402,6 +402,26 @@ export function talkPhase(purpose: NoktTalkPurpose, session: NoktTalkSession | n
 
 export type NoktTalkContext = Record<string, unknown>;
 
+/**
+ * Dec 12 (Visit 14 F7-MATEO review): what the app's check found in his LAST sentence (his sentence reaches the step check before
+ * the character), so the character reacts to the content instead of an empty «I heard you». Never the accepted sentence; the missing
+ * thing is described, and its word is marked as on screen only when the app itself already showed it to him (recorded help).
+ */
+function requestCheck(step: MissionStep, r: MissionRun["steps"][string] | undefined, run: MissionRun): Record<string, unknown> {
+  const p = step.produce!;
+  const last = [...(r?.attempts ?? [])].reverse().find((a) => a.kind === "answer") ?? null;
+  if (!last) return { appCheck: "Er hat noch keinen Satz geschickt." };
+  const gap = sentenceGap(p, last.raw);
+  const out: Record<string, unknown> = { hisLastSentence: last.raw };
+  if (gap?.kind === "frame") out.appCheck = `Sein Satz fängt noch nicht mit «${p.frame.split("___")[0].trim()}» an.`;
+  else if (gap?.kind === "missing") {
+    const onScreen = run.shownWords.includes(gap.entry.word.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+    out.appCheck = "Sein Satz fängt richtig an. Ein Ding fehlt noch.";
+    out.stillMissing = { what: gap.entry.note, word: onScreen ? gap.entry.word : null, wordOnScreen: onScreen };
+  } else if (gap?.kind === "complete") out.appCheck = "Sein Satz hat schon alles Nötige, ist aber noch nicht ganz richtig gebaut.";
+  return out;
+}
+
 export function talkContext(state: MissionState, content: LearningContent, purpose: NoktTalkPurpose, where: Extract<Where, { ok: true }>, phase: NoktTalkPhase, extra?: { lastAnswerKind?: string }): NoktTalkContext {
   const ctx: NoktTalkContext = { purpose, phase, childName: "Santi", page: where.page };
   const v = runningVisit(state);
@@ -442,6 +462,7 @@ export function talkContext(state: MissionState, content: LearningContent, purpo
       lines: step.intro.map((l) => l.text),
       ...(spec ? { asks: spec.prompt, nudges: spec.nudges, picked: r.reason?.pick ? step.decide?.options.find((o) => o.id === r.reason!.pick)?.label ?? null : null, note: "Er soll seinen Grund selbst sagen. Die App prüft seinen Grund — du sagst nie, welcher Grund richtig ist." } : {}),
       ...(step.produce ? { task: step.produce.instruction, frame: step.produce.frame, note: "Er soll den Satz selbst auf Spanisch sagen. Sagt er Deutsch oder gemischt, wiederhol seine Wörter auf Spanisch als Frage." } : {}),
+      ...(step.produce ? requestCheck(step, r, run) : {}),
     };
     ctx.quest = def.quest ? { name: def.quest.name, goal: def.quest.goal } : null;
     return ctx;
@@ -549,6 +570,9 @@ const PURPOSE_DE: Record<NoktTalkPurpose, string[]> = {
     "Bleib bei der Szene (context.scene). Wenn er etwas anderes will, bring ihn mit einem Satz freundlich zurück.",
     "Reagier auf den INHALT, nicht auf die Form: Du kennst das Ziel der Szene (context.scene.task, context.quest.goal). Nennt er etwas, das nicht zum Ziel passt (zum Beispiel Futter, wenn es um den Strand geht), sag in einem Satz, dass das schon erledigt ist oder nicht gebraucht wird, und frag nach dem, was für das Ziel noch fehlt. Hat er den Inhalt schon gesagt, verlang nicht noch einmal dieselbe Satzform.",
     "Ein Gespräch in einer Szene endet nie, solange die Aufgabe offen ist: sag nie Tschüss oder «bis später», bevor die Szene fertig ist.",
+    "Bei einer Bitte in deiner Sprache (context.scene.task) prüft die App seinen letzten Satz zuerst (context.scene.hisLastSentence, context.scene.appCheck). Antworte nie nur mit Dank oder «Ich habe dich gehört»: Wiederhol in einem kurzen Satz in deiner Sprache, was er schon richtig gesagt hat (seine eigenen Wörter, richtig geschrieben).",
+    "Steht context.scene.stillMissing da: frag danach in GENAU EINER kurzen Frage nach diesem einen fehlenden Ding — zeig auf das Bild und beschreib es (zum Beispiel «¿Y para llevar a Flip? Mira la foto grande.»). Das Wort selbst sagst du nur, wenn context.scene.stillMissing.word da steht.",
+    "Hat sein Satz schon alles (appCheck), sag ihm freundlich, dass er fast fertig ist, und lass ihn den Satz oben noch einmal schreiben. Du sagst nie den ganzen richtigen Satz.",
     "phase \"schliessen\": sag freundlich, dass ihr gleich weitermacht (intent close).",
   ],
 };

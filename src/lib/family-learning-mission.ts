@@ -65,7 +65,7 @@ import { receiptOrigin, type ReceiptInput, type ReplyOrigin } from "./family-lea
 import type { NoktMode } from "./family-learning-nokt.ts";
 import { buildNoktRequest, checkNoktOutcome, checkNoktReply, NOKT_MAX_CHILD_TURNS, noktEvidence, noktOutcomeClaim, noktPhase, noktSupportFloor, noktTaskContext, parseNoktReplyText, isSentenceText, sameWords, type NoktTurnText } from "./family-learning-nokt-contract.ts";
 import { suggestSpacing } from "./family-learning-writing.ts";
-import { applyReason, bookQuest, questView, recastLine, reasonLabel, shuffled, shuffleSeed, type QuestView, type ReasonSpec, type ReasonState } from "./family-learning-quest.ts";
+import { applyReason, bookQuest, ES_REQUEST_LINES, esRepairLine, questView, recastLine, reasonLabel, shuffled, shuffleSeed, type QuestView, type ReasonSpec, type ReasonState } from "./family-learning-quest.ts";
 import { checkWritingTask, modelFor, type WritingTaskVerdict } from "./family-learning-writing-task.ts";
 import { SPELLING_RULE_LINES, spellingMarks, type SpellingMark, type SpellingRule, type SpellLookup } from "./family-learning-spelling.ts";
 import { nextInObjective, spotHit, stepLanguage, stepTextPairs, type ComicSpec } from "./family-learning-comic.ts";
@@ -204,6 +204,8 @@ export type MissionStepRun = {
   /** The reviewed repair line shown (help), kept for the view. */
   repairLine?: string | null;
   lexicalOnce?: boolean;
+  /** Dec 12 (Visit 14 F7-MATEO review): the named missing word shown after answer `no` (help, recorded before it is shown). */
+  missingHint?: { no: number; word: string; at: string } | null;
   /** Summary evidence of the step when it finished. */
   outcome: EvidenceCategory | "practiced" | "unresolved" | null;
   /** Content v6: wrong copies after the shown sentence (practice stays open until it matches or the child keeps it for later). */
@@ -471,7 +473,7 @@ function noktPlanned(def: MissionDef, env: MissionEnv): boolean {
 // Helpers
 // ---------------------------------------------------------------------------
 
-const ANSWER_RELEVANT = ["transcript", "translation", "clarification", "representation", "word-bank", "language-repair", "answer-shown", "direct-teaching", "hint"];
+const ANSWER_RELEVANT = ["transcript", "translation", "clarification", "representation", "word-bank", "language-repair", "answer-shown", "direct-teaching", "hint", "missing-word"];
 
 /** Content v6: neutral closing lines for non-success outcomes when the reviewed step carries none (also used for earlier missions). */
 export const NEUTRAL_DONE_LINES: Record<"practiced" | "practiced-wrong" | "taught" | "unresolved", MissionLine[]> = {
@@ -761,9 +763,28 @@ export function analyzeProduction(p: MissionProduce, response: string): Producti
 export function repairLine(p: MissionProduce, corrections: { given: string; meant: string }[]): string {
   const notes = corrections.map((c) => p.repairWords.find((w) => w.word === c.meant)?.spellingNote).filter((x): x is string => !!x);
   // Dec 7 (frame 2): a Spanish scene repairs in Spanish (the German is behind «Was heisst das?»).
-  if (p.de) return [p.nearMiss?.ack ?? "", ...notes.slice(0, 1), "Escribe la frase otra vez."].filter(Boolean).join(" ");
+  if (p.de) return esRepairLine(p.nearMiss?.ack, notes[0]);
   if (p.nearMiss) return [p.nearMiss.ack, ...notes.slice(0, 1), "Schreib den Satz noch einmal."].join(" ");
   return [`Du möchtest sagen: ${p.sentenceDe}`, ...notes, "Versuch den Satz noch einmal."].join(" ");
+}
+
+/**
+ * Dec 12 (Visit 14 F7-MATEO review): what an unfinished sentence lacks, read from his own words (a reviewed misspelling of a target
+ * counts as that target): `frame` — it does not start with the frame's words; `missing` — the first target word (content order)
+ * that is not there; `complete` — frame and every target are there, the sentence is still not an accepted one. Only for steps whose
+ * content lists `missing`; deterministic, never a meaning judgement.
+ */
+export function sentenceGap(p: MissionProduce, raw: string): { kind: "frame" } | { kind: "missing"; entry: NonNullable<MissionProduce["missing"]>[number] } | { kind: "complete" } | null {
+  if (!p.missing?.length) return null;
+  const tokens = normalizeAnswer(raw).split(" ").filter(Boolean).map((t) => {
+    const plain = stripAccents(t);
+    const c = candidatesFor(plain, p.repairWords);
+    return c.length === 1 ? stripAccents(c[0].word) : plain;
+  });
+  const head = normalizeAnswer(p.frame.split("___")[0] ?? "").split(" ").filter(Boolean).map(stripAccents);
+  if (head.length && head.some((h, i) => tokens[i] !== h)) return { kind: "frame" };
+  const entry = p.missing.find((m) => !m.forms.some((f) => tokens.includes(stripAccents(normalizeAnswer(f)))));
+  return entry ? { kind: "missing", entry } : { kind: "complete" };
 }
 
 function targetWords(p: MissionProduce): string[] {
@@ -1642,6 +1663,19 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
           for (const w of rc.es.split(" ")) if (w && !["de"].includes(w) && !run.shownWords.includes(stripAccents(normalizeAnswer(w)))) run.shownWords.push(stripAccents(normalizeAnswer(w)));
         }
       }
+      // Dec 12 (Visit 14 F7-MATEO review): a sentence that starts right but lacks a target word gets the word named, with its
+      // picture — recorded as help BEFORE it is shown, and the word counts as supplied from now on.
+      r.missingHint = null;
+      if (r.status === "active" && !r.recast && (analysis.kind === "noncanonical" || analysis.kind === "lexical" || analysis.kind === "unclear")) {
+        const gap = sentenceGap(p, raw);
+        if (gap?.kind === "missing") {
+          r.missingHint = { no: attempt.no, word: gap.entry.word, at: env.nowIso };
+          r.support.push({ kind: "missing-word", at: env.nowIso, detail: gap.entry.word });
+          support(records, env, def, step, "missing-word", { given: raw, word: gap.entry.word, line: gap.entry.line, picture: gap.entry.picture ?? null });
+          const w = stripAccents(normalizeAnswer(gap.entry.word));
+          if (!run.shownWords.includes(w)) run.shownWords.push(w);
+        }
+      }
       const substantive = r.attempts.filter((a) => a.kind === "answer" && a.correct !== true).length;
       if (r.status === "active" && substantive >= def.rules.maxProduceAttempts && r.phase !== "ask-meaning") {
         // Tries used up: show the reviewed sentence (recorded first). Then supported practice or an explicit unresolved item.
@@ -1651,7 +1685,7 @@ export function applyMissionAction(state: MissionState, action: MissionAction, e
         records.exposures.push({ taskId: taskId(def, step), taskVersion: step.version, kind: "answer_revealed", source: "mission-produce-exhausted", at: env.nowIso });
         for (const w of targetWords(p)) if (!run.shownWords.includes(w)) run.shownWords.push(w);
       }
-      result = { analysis: analysis.kind, correct, evidence, phase: r.phase };
+      result = { analysis: analysis.kind, correct, evidence, phase: r.phase, finished: r.status !== "active" };
       break;
     }
     case "meaning": {
@@ -2498,7 +2532,7 @@ export type MissionActiveView = {
   /** Dec 7: his sentence also goes to the character live (the app still scores). */
   liveRequest?: boolean;
   choice: { prompt: string; options: { id: string; label: string }[]; picked: { id: string; feedback: string; best: boolean }[]; teach: string | null } | null;
-  produce: { language: string; frame: string; instruction: string; wordBank: string[] | null; bankLocked: boolean; feedback: string | null; repairLine: string | null; askMeaning: { given: string; options: { word: string; meaningDe: string }[] } | null; shownSentence: string | null; tries: number; maxTries: number; lastResponse: string | null; practiceFeedback?: string | null; practiceLeft?: number } | null;
+  produce: { language: string; frame: string; instruction: string; wordBank: string[] | null; bankLocked: boolean; feedback: string | null; /** Dec 12: the German behind «Auf Deutsch?», the word picture beside the line, a key per answer (spoken once). */ feedbackDe?: string | null; feedbackPicture?: string | null; feedbackKey?: string | null; repairLine: string | null; askMeaning: { given: string; options: { word: string; meaningDe: string }[] } | null; shownSentence: string | null; tries: number; maxTries: number; lastResponse: string | null; practiceFeedback?: string | null; practiceLeft?: number } | null;
   typing: TypingBlockView | null;
   /** Content v6: the problem answered question by question (answer keys absent until teaching). */
   solve?: SolveView | null;
@@ -2542,7 +2576,7 @@ export type MissionActiveView = {
   idaFallback?: string;
 };
 
-export type DecideView = { prompt: string; rule: string; options: { id: string; label: string; grid: MissionGrid | null; picture?: string | null; own?: boolean; facts?: string[] }[]; wrongPicks: number; noktAfterWrong: number | null; picked: { id: string; viable: boolean; feedback: string }[]; chosen: string | null; reflect: string | null; /** Nov 21: the name step (tap a picture, write a name). */ name?: { pick: number; picture: string; max: number } | null; /** Nov 21: a care decision (a wrong pick turns the animal away). */ care?: { picture: string } | null; consequence?: boolean; afterPicture?: string | null };
+export type DecideView = { prompt: string; rule: string; /** Dec 12: a guess (F2-COLD): after his pick, which option is right and whether his was. */ guess?: { right: string | null; correct: boolean | null }; /** Dec 12: the feedback line is spoken by the step's character. */ voiceFeedback?: boolean; options: { id: string; label: string; grid: MissionGrid | null; picture?: string | null; own?: boolean; facts?: string[] }[]; wrongPicks: number; noktAfterWrong: number | null; picked: { id: string; viable: boolean; feedback: string }[]; chosen: string | null; reflect: string | null; /** Nov 21: the name step (tap a picture, write a name). */ name?: { pick: number; picture: string; max: number } | null; /** Nov 21: a care decision (a wrong pick turns the animal away). */ care?: { picture: string } | null; consequence?: boolean; afterPicture?: string | null };
 
 export type SolvePartView = {
   id: string;
@@ -2707,10 +2741,26 @@ function activeView(def: MissionDef, run: MissionRun, step: MissionStep, r: Miss
   if (step.produce) {
     const p = step.produce;
     const a = lastAnswer?.analysis;
-    const feedback = r.status !== "active" || !a ? null : a.kind === "lexical" || a.kind === "noncanonical" ? p.feedback.lexical : a.kind === "distractor" ? p.feedback.distractor : a.kind === "unclear" ? p.feedback.unclear : null;
+    let feedback = r.status !== "active" || !a ? null : a.kind === "lexical" || a.kind === "noncanonical" ? p.feedback.lexical : a.kind === "distractor" ? p.feedback.distractor : a.kind === "unclear" ? p.feedback.unclear : null;
+    let feedbackDe: string | null = !feedback || !a ? null : a.kind === "lexical" || a.kind === "noncanonical" ? p.de?.feedback.lexical ?? null : a.kind === "distractor" ? p.de?.feedback.distractor ?? null : a.kind === "unclear" ? p.de?.feedback.unclear ?? null : null;
+    let feedbackPicture: string | null = null;
+    // Dec 12 (Visit 14 F7-MATEO review): never «start with …» when he already did — say what is missing (content-driven).
+    if (feedback && lastAnswer && (a!.kind === "lexical" || a!.kind === "noncanonical" || a!.kind === "unclear")) {
+      const gap = sentenceGap(p, lastAnswer.raw);
+      if (gap?.kind === "missing") {
+        // Named only when that naming was recorded for THIS answer; an older answer gets the picture question instead.
+        const named = r.missingHint?.no === lastAnswer.no && r.missingHint.word === gap.entry.word;
+        feedback = named ? gap.entry.line : gap.entry.ask;
+        feedbackDe = named ? gap.entry.de : gap.entry.askDe;
+        feedbackPicture = gap.entry.picture ?? null;
+      } else if (gap?.kind === "complete" && p.feedback.almost) {
+        feedback = p.feedback.almost;
+        feedbackDe = p.de?.feedback.almost ?? null;
+      }
+    }
     const practiceFails = r.practiceFails ?? 0;
     const lastPractice = [...r.attempts].reverse().find((x) => x.kind === "practice");
-    produce = { language: p.language, frame: p.frame, instruction: p.instruction, wordBank: has("word-bank") ? p.wordBank : null, bankLocked: !!p.bankAfterAttempt && !answers.length, feedback, repairLine: r.repairLine ?? null, askMeaning: r.phase === "ask-meaning" ? r.pendingMeaning ?? null : null, shownSentence: has("answer-shown") ? p.accepted[0] : null, tries: answers.filter((x) => x.correct !== true).length, maxTries: def.rules.maxProduceAttempts, lastResponse: lastAnswer?.raw ?? null, practiceFeedback: r.status === "active" && lastPractice && lastPractice.correct !== true ? (practiceFails >= (def.rules.maxPracticeAttempts ?? 2) ? (p.de ? "La frase todavía no está bien. La guardamos para la próxima vez." : "Der Satz stimmt noch nicht ganz. Heb ihn fürs nächste Mal auf, dann üben wir ihn wieder.") : p.de ? "Todavía no es igual. Mira bien la frase de arriba y escríbela otra vez." : "Noch nicht ganz gleich. Schau den Satz oben genau an und schreib ihn noch einmal.") : null, practiceLeft: Math.max(0, (def.rules.maxPracticeAttempts ?? 2) - practiceFails) };
+    produce = { language: p.language, frame: p.frame, instruction: p.instruction, wordBank: has("word-bank") ? p.wordBank : null, bankLocked: !!p.bankAfterAttempt && !answers.length, feedback, ...(p.missing ? { feedbackDe, feedbackPicture, feedbackKey: feedback && lastAnswer ? `${step.id}:${lastAnswer.no}` : null } : {}), repairLine: r.repairLine ?? null, askMeaning: r.phase === "ask-meaning" ? r.pendingMeaning ?? null : null, shownSentence: has("answer-shown") ? p.accepted[0] : null, tries: answers.filter((x) => x.correct !== true).length, maxTries: def.rules.maxProduceAttempts, lastResponse: lastAnswer?.raw ?? null, practiceFeedback: r.status === "active" && lastPractice && lastPractice.correct !== true ? (practiceFails >= (def.rules.maxPracticeAttempts ?? 2) ? (p.de ? ES_REQUEST_LINES.practiceKeep : "Der Satz stimmt noch nicht ganz. Heb ihn fürs nächste Mal auf, dann üben wir ihn wieder.") : p.de ? ES_REQUEST_LINES.practiceAgain : "Noch nicht ganz gleich. Schau den Satz oben genau an und schreib ihn noch einmal.") : null, practiceLeft: Math.max(0, (def.rules.maxPracticeAttempts ?? 2) - practiceFails) };
   }
   const listen = step.kind === "listen" && step.text
     ? { language: step.text.language, plays: r.plays, completedPlays: r.completedPlays ?? 0, failures: r.playFailures ?? 0, script: has("transcript") ? step.text.body : null, transcriptShown: has("transcript"), translation: has("translation") ? step.text.de ?? null : null, translationShown: has("translation"), ...(def.presentation === "map" ? { noPictures: true } : {}), ...(step.priorKnowledge ? { priorKnowledge: { know: step.priorKnowledge.know, show: step.priorKnowledge.show, right: step.priorKnowledge.right, wrong: step.priorKnowledge.wrong, order: step.priorKnowledge.order, claimed: has("prior-claim") } } : {}), ...(step.listenOptional ? { optional: true } : {}) }
@@ -2980,6 +3030,9 @@ function decideView(d: MissionDecide, r: MissionStepRun): DecideView {
     ...(d.name ? { name: d.name } : {}),
     ...(d.care ? { care: d.care } : {}),
     ...(d.consequence ? { consequence: true, afterPicture: chosen?.afterPicture ?? null } : {}),
+    // Dec 12: the right option of a guess is in the page data only after he committed (never coloured before).
+    ...(d.voiceFeedback === true ? { voiceFeedback: true } : {}),
+    ...(d.consequence && d.guess ? { guess: { right: chosen ? d.guess : null, correct: chosen ? chosen.id === d.guess : null } } : {}),
   };
 }
 

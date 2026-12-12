@@ -20674,6 +20674,7 @@
           "decide": {
             "prompt": "Ist Flip in kaltem Wasser schnell oder langsam? Was glaubst du?",
             "consequence": true,
+            "guess": "slow",
             "options": [
               {
                 "id": "fast",
@@ -20681,7 +20682,7 @@
                 "after": [
                   {
                     "speaker": "planner",
-                    "text": "Viele denken das. Aber es ist umgekehrt.",
+                    "text": "Nein, das stimmt nicht. Viele denken das, aber es ist umgekehrt.",
                     "language": "de"
                   },
                   {
@@ -20702,7 +20703,7 @@
                 "after": [
                   {
                     "speaker": "planner",
-                    "text": "Genau so ist es.",
+                    "text": "Richtig! Genau so ist es.",
                     "language": "de"
                   },
                   {
@@ -21059,6 +21060,7 @@
           },
           "decide": {
             "prompt": "Wo lassen wir Flip frei? Und warum?",
+            "voiceFeedback": true,
             "rule": "Flip kommt dorthin zurück, wo er gefunden wurde, und wo es ruhig ist.",
             "singleViable": true,
             "options": [
@@ -21868,14 +21870,44 @@
             "feedback": {
               "distractor": "Hoy no. Para el viaje: ¿en qué viaja Flip? ¿Y qué hay dentro?",
               "unclear": "Perdón, no entiendo. Empieza con «Necesitamos …».",
-              "lexical": "¡Sí! Ahora la frase entera: «Necesitamos …»."
+              "lexical": "¡Sí! Ahora la frase entera: «Necesitamos …».",
+              "almost": "¡Casi! Lee tu frase otra vez, palabra por palabra."
             },
+            "missing": [
+              {
+                "word": "caja",
+                "forms": [
+                  "caja",
+                  "cajas"
+                ],
+                "line": "Te falta la caja. Flip viaja en una caja. Mira la foto.",
+                "de": "Dir fehlt noch die Kiste. Flip reist in einer Kiste. Schau das Foto an.",
+                "ask": "¿Y en qué viaja Flip? Mira la foto.",
+                "askDe": "Und worin reist Flip? Schau das Foto an.",
+                "picture": "photo-transport-box",
+                "note": "die Transportkiste, in der Flip reist (das grosse Foto über der Aufgabe)"
+              },
+              {
+                "word": "toalla",
+                "forms": [
+                  "toalla",
+                  "toallas"
+                ],
+                "line": "Te falta la toalla. En la caja hay una toalla.",
+                "de": "Dir fehlt noch das Handtuch. In der Kiste liegt ein Handtuch.",
+                "ask": "¿Y qué hay dentro de la caja? Mira la foto.",
+                "askDe": "Und was liegt in der Kiste? Schau das Bild an.",
+                "picture": "towel",
+                "note": "das weiche Handtuch in der Kiste (das Bild neben dem Foto)"
+              }
+            ],
             "de": {
               "instruction": "Sag Doktor Mateo, was wir für die Reise brauchen. Fang mit «Necesitamos …» an.",
               "feedback": {
                 "distractor": "Heute nicht. Für die Reise: Worin reist Flip? Und was ist darin?",
                 "unclear": "Entschuldigung, ich verstehe dich nicht. Fang mit «Necesitamos …» an.",
-                "lexical": "Ja! Jetzt den ganzen Satz: «Necesitamos …»."
+                "lexical": "Ja! Jetzt den ganzen Satz: «Necesitamos …».",
+                "almost": "Fast! Lies deinen Satz noch einmal, Wort für Wort."
               },
               "nearMiss": "Ich verstehe dich!"
             },

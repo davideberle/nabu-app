@@ -282,7 +282,8 @@ describe("A5 Rosa live for the production step; the app scores", () => {
     const map = src("components/family/learning/map-mission.tsx");
     ok(/liveRequest = characterLive && !!active\?\.liveRequest/.test(map));
     ok(/inject=\{liveRequest \? said : null\}/.test(map));
-    ok(/onSaid\?\.\(text\.trim\(\)\)/.test(src("components/family/learning/mission-scene.tsx")));
+    // Dec 12 (Visit 14 live review): his sentence still goes to the character, but only AFTER the step check has it.
+    ok(/onSaid\?\.\(said\)/.test(src("components/family/learning/mission-scene.tsx")));
   });
   it("German or mixed words are recast in Spanish; guantes new, bolsas recalled with the Visit 12 picture", () => {
     const rc = st("D9-ROSA").produce!.recast as RecastSpec;

@@ -25,7 +25,7 @@ import { NoktMic, submitOnEnter, type NoktTranscribe } from "./nokt-panel";
 import { useStorySpeech } from "./narration";
 import { characterPortrait } from "./mission-world";
 import { QuestPicture } from "./quest-pictures";
-import { PanelWithLine } from "./comic-frame";
+import { PanelWithLine, PictureCard } from "./comic-frame";
 import { ChapterMoment } from "./visit14-tasks";
 import { COMIC_ART } from "./quest-pictures";
 
@@ -477,6 +477,63 @@ export function RecastBubble({ active, characters, onSpeaking }: { active: Missi
         <p className="text-sm font-bold">{c?.name}</p>
         <p lang={c?.language ?? "es"}>{rc.line}</p>
         {de ? <p className="text-base italic" data-testid="recast-de">{rc.de}</p> : <button type="button" className="text-sm underline" onClick={() => setDe(true)} data-testid="recast-translate">Auf Deutsch?</button>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Dec 12 (Visit 14 F7-MATEO review): the step's own guidance after an unfinished sentence, in the scene, in the character's voice
+ * (recorded clip only): what is missing, in Spanish first, with the word's picture; the German behind «Auf Deutsch?». Spoken once
+ * per answer (`speakKey`); «Weiter»/sending waits while it plays.
+ */
+export function StepFeedbackBubble({ text, de, picture, label, character, characters, speakKey, onSpeaking }: { text: string; de: string | null; picture: string | null; label: string | null; character: string | null; characters: Character[]; speakKey: string; onSpeaking: (s: boolean) => void }) {
+  const c = characters.find((x) => x.id === character) ?? null;
+  const story = useStorySpeech(characters);
+  const [showDe, setShowDe] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setShowDe(false);
+    onSpeaking(true);
+    void story(text, c?.language ?? "es", character).finally(() => alive && onSpeaking(false));
+    return () => {
+      alive = false;
+      onSpeaking(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speakKey]);
+  return (
+    <div className="flex items-start gap-3" data-testid="step-feedback" data-language={c?.language ?? "es"} data-picture={picture ?? ""}>
+      <Face c={c} size="h-12 w-12" />
+      <div className="grid min-w-0 gap-2 rounded-2xl border-2 bg-white px-4 py-3 text-xl shadow-sm" style={{ borderColor: "#e0a020" }}>
+        <p className="text-sm font-bold">{c?.name}</p>
+        <p lang={c?.language ?? "es"} data-testid="step-feedback-text">{text}</p>
+        {picture ? (
+          <div className="w-40" data-testid="step-feedback-picture">
+            <PictureCard id={picture} label={label ?? ""} height="h-28">
+              {label ? <p className="text-center text-xl font-bold" lang={c?.language ?? "es"}>{label}</p> : null}
+            </PictureCard>
+          </div>
+        ) : null}
+        {de ? showDe ? <p className="text-base italic" data-testid="step-feedback-de">{de}</p> : <button type="button" className="justify-self-start text-sm underline" onClick={() => setShowDe(true)} data-testid="step-feedback-translate">Auf Deutsch?</button> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Dec 12 (Visit 14 review): the character's live answer to his sentence, in the scene under the task (no side panel). The talk
+ * itself runs unseen; this shows its latest line, or that the character is thinking.
+ */
+export function LiveReplyBubble({ character, characters, text, waiting }: { character: string | null; characters: Character[]; text: string | null; waiting: boolean }) {
+  const c = characters.find((x) => x.id === character) ?? null;
+  if (!text && !waiting) return null;
+  return (
+    <div className="flex items-start gap-3" data-testid="character-reply" data-waiting={waiting ? "true" : "false"}>
+      <Face c={c} size="h-12 w-12" />
+      <div className="rounded-2xl bg-white px-4 py-2 text-lg shadow-sm">
+        <p className="text-sm font-bold">{c?.name}</p>
+        {waiting ? <p className="italic" data-testid="character-reply-waiting">… </p> : <p lang={c?.language ?? "es"} data-testid="character-reply-text">{text}</p>}
       </div>
     </div>
   );

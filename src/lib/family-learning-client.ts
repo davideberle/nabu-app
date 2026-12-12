@@ -82,6 +82,23 @@ export type NoktTranscribeOutcome = { ok: true; transcript: string } | { ok: fal
 /** How often a Nokt reply is re-posted when other taps moved the revision meanwhile. */
 export const NOKT_REPLY_STALE_RETRIES = 5;
 
+/** Dec 12 (Visit 14 F7-MATEO): how often his answer is re-posted when a live character turn moved the revision meanwhile. */
+export const MUTATE_STALE_RETRIES = 4;
+
+/**
+ * Dec 12: an answer to the open step must never be lost to a write that happened in the same moment (the character's live talk
+ * writes to the same record). Re-post only while the newer view still has THAT step open — anything else (the step finished,
+ * another step, no visit) is a real change the child must see first.
+ */
+export function stepStillOpen(action: { a: string; step?: unknown }): ((view: ChildView) => boolean) | undefined {
+  if (!["produce", "practice", "answer-part", "answer-question", "reason"].includes(action.a) || typeof action.step !== "string") return undefined;
+  const step = action.step;
+  return (view) => {
+    const active = view.mission?.active ?? null;
+    return !!active && active.id === step && active.status === "active";
+  };
+}
+
 export type LearningClientDeps = {
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -91,7 +108,12 @@ export type LearningClientDeps = {
 export type LearningClient = {
   /** `timeZone` (IANA, from the browser) scopes the progress strip's Monday–Sunday week; the server validates it. */
   read: (childId: ChildId, options?: { signal?: AbortSignal; timeZone?: string | null }) => Promise<LearningReadOutcome>;
-  mutate: (childId: ChildId, op: LearningOp, expectedRevision: number, options?: { signal?: AbortSignal; idempotencyKey?: string; context?: MutationContext; timeZone?: string | null }) => Promise<LearningMutateOutcome>;
+  /**
+   * `retryStale` (Dec 12): when the server answers stale (another write — e.g. a character's live reply — moved the revision in
+   * the same moment) and the newer view still accepts the op, the SAME op is re-posted on the newer revision with the SAME
+   * idempotency key (a stale answer stores nothing; a lost acknowledgement replays). Bounded by `MUTATE_STALE_RETRIES`.
+   */
+  mutate: (childId: ChildId, op: LearningOp, expectedRevision: number, options?: { signal?: AbortSignal; idempotencyKey?: string; context?: MutationContext; timeZone?: string | null; retryStale?: (view: ChildView) => boolean }) => Promise<LearningMutateOutcome>;
   /** Send one bounded telemetry batch (idempotent by batch id); failures are silent by design. */
   sendTelemetry: (childId: ChildId, batch: { batchId: string; visitId: string; visitStartedAt: string; erasureGeneration: number; events: unknown[] }, options?: { signal?: AbortSignal; keepalive?: boolean }) => Promise<boolean>;
   /** One Nokt turn (dispatch → backend → verified reply); the outcome carries the adopted view like `mutate`. Aborting cancels it. */
@@ -227,18 +249,24 @@ export function createLearningClient(deps: LearningClientDeps = {}): LearningCli
       const info = await session(childId, options?.signal);
       if (!info) return { ok: false, failure: "no-session" };
       const idempotencyKey = options?.idempotencyKey ?? newKey();
-      let response: Response;
-      try {
-        response = await doFetch(LEARNING_MISSION_PATH, {
-          method: "PUT",
-          headers: { Authorization: `Bearer ${info.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ op, expectedRevision, idempotencyKey, context: options?.context ?? null, ...(options?.timeZone ? { tz: options.timeZone } : {}) }),
-          signal: options?.signal,
-        });
-      } catch {
-        return { ok: false, failure: "network" };
+      let revision = expectedRevision;
+      for (let attempt = 0; ; attempt += 1) {
+        let response: Response;
+        try {
+          response = await doFetch(LEARNING_MISSION_PATH, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${info.token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ op, expectedRevision: revision, idempotencyKey, context: options?.context ?? null, ...(options?.timeZone ? { tz: options.timeZone } : {}) }),
+            signal: options?.signal,
+          });
+        } catch {
+          return { ok: false, failure: "network" };
+        }
+        const out = await readMutation(response, childId);
+        // Dec 12: stale only because something else wrote in the same moment, and his step is still open → the same op again.
+        if (!(out.ok && out.status === "stale") || !options?.retryStale || attempt >= MUTATE_STALE_RETRIES || options.signal?.aborted || out.view.revision <= revision || !options.retryStale(out.view)) return out;
+        revision = out.view.revision;
       }
-      return readMutation(response, childId);
     },
 
     async noktTurn(childId, turn, expectedRevision, options) {

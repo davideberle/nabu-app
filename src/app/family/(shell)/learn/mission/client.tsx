@@ -66,7 +66,7 @@ import { StoryBeat } from "@/components/family/learning/story-beat";
 import { VisitReportView } from "@/components/family/learning/visit-report";
 import { createChildTurnClient } from "@/lib/family-assistant-client";
 import { envelopeRawText, envelopeSpokenText, type ChildId } from "@/lib/family-assistant-turn";
-import { browserTimeZone, createLearningClient, NOKT_REPLY_STALE_RETRIES, type LearningMutateOutcome, type MutationContext } from "@/lib/family-learning-client";
+import { browserTimeZone, createLearningClient, NOKT_REPLY_STALE_RETRIES, stepStillOpen, type LearningMutateOutcome, type MutationContext } from "@/lib/family-learning-client";
 import type { RetryItem } from "@/lib/family-learning-feedback";
 import type { RetryOutcome, RetryPayload } from "@/components/family/learning/lesson-end";
 import { stageLabel, type ChildView, type LearningOp, type SupportKind } from "@/lib/family-learning-state";
@@ -296,7 +296,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
 
   /** One confirmed step, always at the latest revision. */
   const mutate = useCallback(
-    async (op: LearningOp, options?: { idempotencyKey?: string; identity?: DraftIdentity | null }): Promise<LearningMutateOutcome | null> => {
+    async (op: LearningOp, options?: { idempotencyKey?: string; identity?: DraftIdentity | null; retryStale?: (view: ChildView) => boolean }): Promise<LearningMutateOutcome | null> => {
       const current = viewRef.current;
       if (!current) return null;
       setBusy(true);
@@ -304,7 +304,7 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
       const abort = new AbortController();
       abortRef.current = abort;
       const context = options?.identity ? contextOf(options.identity) : contextOfView(current);
-      const outcome = await learning.mutate(child, op, current.revision, { signal: abort.signal, idempotencyKey: options?.idempotencyKey, context, timeZone: browserTimeZone() });
+      const outcome = await learning.mutate(child, op, current.revision, { signal: abort.signal, idempotencyKey: options?.idempotencyKey, context, timeZone: browserTimeZone(), ...(options?.retryStale ? { retryStale: options.retryStale } : {}) });
       if (!aliveRef.current) return null;
       setBusy(false);
       if (!outcome.ok && "failure" in outcome && (outcome.failure === "unauthorized" || outcome.failure === "no-session")) retireAllDrafts(window.sessionStorage);
@@ -790,7 +790,9 @@ function WorkspaceBody({ child, narrator, configuredRef, narrationTelemetryRef }
             act={async (action: MissionAction, options?: { idempotencyKey?: string }) => {
               // The deliberate «Zum Rückblick» tap is a user gesture: unlock audio now, so Nokt's first look-back question can be heard.
               if (action.a === "finish") speech.unlock();
-              const outcome = await mutate({ op: "mission", action }, options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined);
+              // Dec 12 (Visit 14 F7-MATEO): his answer to the open step is re-posted when a live character turn moved the revision.
+              const retryStale = stepStillOpen(action);
+              const outcome = await mutate({ op: "mission", action }, { ...(options?.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}), ...(retryStale ? { retryStale } : {}) });
               const ok = !!outcome && outcome.ok && (outcome.status === "applied" || outcome.status === "replayed");
               return ok ? ((outcome.result as Record<string, unknown> | undefined) ?? {}) : null;
             }}

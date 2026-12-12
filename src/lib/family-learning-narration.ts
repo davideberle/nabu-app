@@ -414,8 +414,11 @@ export function storyCatalog(content: LearningContent, child: "isabel" | "santia
     for (const st of m.steps) {
       const where = `${child}:${m.visit}/${st.id}`;
       // Step 1: the foreign-language lines of the Visit 9 map mission (Rosa, June) are story-voice lines too.
-      if (m.presentation === "scene" || (m.presentation === "map" && (m.visit === "v10" || m.visit === "v11" || m.visit === "v12" || m.visit === "v13" || m.visit === "v14" || m.visit === "v15"))) for (const l of [...(st.intro ?? []), ...(st.done ?? []), ...Object.values(st.doneBy ?? {}).flat()]) if (l && (l.language !== "de" || (m.quest && l.speaker))) add(l.text, l.speaker, l.language, m, where);
+      // Dec 12 (Visit 14 review): in a quest, a free choice's own reaction lines (`after`, spoken as the step's closing lines) too.
+      if (m.presentation === "scene" || (m.presentation === "map" && (m.visit === "v10" || m.visit === "v11" || m.visit === "v12" || m.visit === "v13" || m.visit === "v14" || m.visit === "v15"))) for (const l of [...(st.intro ?? []), ...(st.done ?? []), ...Object.values(st.doneBy ?? {}).flat(), ...(m.quest ? (st.decide?.options ?? []).flatMap((o) => o.after ?? []) : [])]) if (l && (l.language !== "de" || (m.quest && l.speaker))) add(l.text, l.speaker, l.language, m, where);
       if (st.kind === "listen" && st.text) add(st.text.body, st.character, st.text.language, m, where);
+      // Dec 12 (Visit 14 audio audit): a decide step that speaks its options' feedback (F5-PLACE «Nicht hier. …», Herr Baumann).
+      if (m.quest && st.decide?.voiceFeedback === true) for (const o of st.decide.options ?? []) add(o.feedback, st.character, "de", m, where);
     }
     // Dec 3 (quest frame): the quest's own reviewed lines (objective ticks, «Warum?», the writing task, Rosa's recasts, the debrief).
     if (m.quest) for (const l of questLines(m as unknown as Parameters<typeof questLines>[0])) add(l.text, l.speaker, l.language, m, `${child}:${m.visit}/${l.where}`);

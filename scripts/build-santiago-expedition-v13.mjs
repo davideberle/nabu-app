@@ -80,10 +80,13 @@ const steps = [
     decide: {
       prompt: "Ist Flip in kaltem Wasser schnell oder langsam? Was glaubst du?",
       consequence: true,
+      // Dec 12 (live review): a guess, then the explanation — not a free choice. After his pick the card says plainly whether it
+      // was right (nothing is marked before), and the first reaction line says so out loud.
+      guess: "slow",
       options: [
         // the reaction, then the explanation (an option's `after` replaces the step's done lines)
-        { id: "fast", label: "Schnell", after: [de(P, "Viele denken das. Aber es ist umgekehrt."), ...COLD_DONE] },
-        { id: "slow", label: "Langsam", after: [de(P, "Genau so ist es."), ...COLD_DONE] },
+        { id: "fast", label: "Schnell", after: [de(P, "Nein, das stimmt nicht. Viele denken das, aber es ist umgekehrt."), ...COLD_DONE] },
+        { id: "slow", label: "Langsam", after: [de(P, "Richtig! Genau so ist es."), ...COLD_DONE] },
       ],
     },
   },
@@ -144,6 +147,8 @@ const steps = [
     comic: { panel: "v15-p01-briefing", crop: THIRD(1), maxH: 40, bubbles: [{ line: 0, x: 3, y: 3, w: 60, tail: "down", tx: 30 }] },
     decide: {
       prompt: "Wo lassen wir Flip frei? Und warum?",
+      // Dec 12 (audio audit): Herr Baumann says the «Nicht hier.» nudge (recorded), not only the card.
+      voiceFeedback: true,
       rule: "Flip kommt dorthin zurück, wo er gefunden wurde, und wo es ruhig ist.",
       singleViable: true,
       options: [
@@ -251,10 +256,18 @@ const steps = [
         distractor: "Hoy no. Para el viaje: ¿en qué viaja Flip? ¿Y qué hay dentro?",
         unclear: "Perdón, no entiendo. Empieza con «Necesitamos …».",
         lexical: "¡Sí! Ahora la frase entera: «Necesitamos …».",
+        // Dec 12 (live review): «Necesitamos» is there and both things are there, but it is not yet an accepted sentence.
+        almost: "¡Casi! Lee tu frase otra vez, palabra por palabra.",
       },
+      // Dec 12 (live review, F7-MATEO): he started with «Necesitamos» but «caja» was missing, and nothing said so. The first missing
+      // thing is named, with its picture (recorded help); an answer from before this existed gets the picture question instead.
+      missing: [
+        { word: "caja", forms: ["caja", "cajas"], line: "Te falta la caja. Flip viaja en una caja. Mira la foto.", de: "Dir fehlt noch die Kiste. Flip reist in einer Kiste. Schau das Foto an.", ask: "¿Y en qué viaja Flip? Mira la foto.", askDe: "Und worin reist Flip? Schau das Foto an.", picture: "photo-transport-box", note: "die Transportkiste, in der Flip reist (das grosse Foto über der Aufgabe)" },
+        { word: "toalla", forms: ["toalla", "toallas"], line: "Te falta la toalla. En la caja hay una toalla.", de: "Dir fehlt noch das Handtuch. In der Kiste liegt ein Handtuch.", ask: "¿Y qué hay dentro de la caja? Mira la foto.", askDe: "Und was liegt in der Kiste? Schau das Bild an.", picture: "towel", note: "das weiche Handtuch in der Kiste (das Bild neben dem Foto)" },
+      ],
       de: {
         instruction: "Sag Doktor Mateo, was wir für die Reise brauchen. Fang mit «Necesitamos …» an.",
-        feedback: { distractor: "Heute nicht. Für die Reise: Worin reist Flip? Und was ist darin?", unclear: "Entschuldigung, ich verstehe dich nicht. Fang mit «Necesitamos …» an.", lexical: "Ja! Jetzt den ganzen Satz: «Necesitamos …»." },
+        feedback: { distractor: "Heute nicht. Für die Reise: Worin reist Flip? Und was ist darin?", unclear: "Entschuldigung, ich verstehe dich nicht. Fang mit «Necesitamos …» an.", lexical: "Ja! Jetzt den ganzen Satz: «Necesitamos …».", almost: "Fast! Lies deinen Satz noch einmal, Wort für Wort." },
         nearMiss: "Ich verstehe dich!",
       },
       wordBank: ["necesitamos", "una", "caja", "y", "toalla", "sin", "agua", "pescado"],
